@@ -1,4 +1,7 @@
 import type { ClickEvent, ClickKind } from "../model/rhythm";
+import accentUrl from "../assets/clicks/mokugyo-accent.wav";
+import normalUrl from "../assets/clicks/mokugyo-normal.wav";
+import softUrl from "../assets/clicks/mokugyo-sub.wav";
 
 let context: AudioContext | null = null;
 let referenceUntil = 0;
@@ -18,72 +21,49 @@ export function referenceBlocking(): boolean {
   return performance.now() < referenceUntil;
 }
 
-// Dry woodblock, the click commercial metronomes use. A stick attack plus two
-// inharmonic partials, finished within a few dozen milliseconds. The knock sits
-// above the guitar instead of holding a tone inside the same range.
-const KNOCK: Record<ClickKind, { bar: number; level: number; ring: number }> = {
-  accent: { bar: 1180, level: 0.86, ring: 0.032 },
-  normal: { bar: 910, level: 0.7, ring: 0.024 },
-  soft: { bar: 760, level: 0.52, ring: 0.018 },
+// Temple-block (木鱼) one-shots from Rhythm Metronome, CC0.
+// https://rhythm-metronome.com/sozai/
+const CLICKS: Record<ClickKind, { url: string; gain: number }> = {
+  accent: { url: accentUrl, gain: 1.05 },
+  normal: { url: normalUrl, gain: 1.2 },
+  soft: { url: softUrl, gain: 2.2 },
 };
 
-let noiseBuffer: AudioBuffer | null = null;
-let noiseOwner: AudioContext | null = null;
+const clickBuffers = new Map<AudioContext, Partial<Record<ClickKind, AudioBuffer>>>();
+const clickLoads = new Map<AudioContext, Promise<void>>();
 
-function clickNoise(audio: AudioContext): AudioBuffer {
-  if (noiseBuffer && noiseOwner === audio) return noiseBuffer;
-  const length = Math.floor(audio.sampleRate * 0.03);
-  const buffer = audio.createBuffer(1, length, audio.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let index = 0; index < length; index += 1) data[index] = Math.random() * 2 - 1;
-  noiseBuffer = buffer;
-  noiseOwner = audio;
-  return buffer;
-}
-
-function knockTone(
-  audio: AudioContext,
-  when: number,
-  master: GainNode,
-  frequency: number,
-  peak: number,
-  decay: number,
-  strike?: number,
-) {
-  const osc = audio.createOscillator();
-  const gain = audio.createGain();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(strike ?? frequency, when);
-  if (strike) osc.frequency.exponentialRampToValueAtTime(frequency, when + 0.007);
-  gain.gain.setValueAtTime(peak, when);
-  gain.gain.exponentialRampToValueAtTime(0.0001, when + decay);
-  osc.connect(gain).connect(master);
-  osc.start(when);
-  osc.stop(when + decay + 0.02);
+function readyClicks(audio: AudioContext): Promise<void> {
+  const existing = clickLoads.get(audio);
+  if (existing) return existing;
+  const load = Promise.all(
+    (Object.keys(CLICKS) as ClickKind[]).map(async (kind) => {
+      const response = await fetch(CLICKS[kind].url);
+      if (!response.ok) throw new Error("木鱼录音没有加载出来");
+      const encoded = await response.arrayBuffer();
+      const buffer = await audio.decodeAudioData(encoded.slice(0));
+      const set = clickBuffers.get(audio) ?? {};
+      set[kind] = buffer;
+      clickBuffers.set(audio, set);
+    }),
+  )
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      clickLoads.delete(audio);
+      throw error;
+    });
+  clickLoads.set(audio, load);
+  return load;
 }
 
 function scheduleClick(audio: AudioContext, when: number, kind: ClickKind) {
-  const { bar, level, ring } = KNOCK[kind];
-  const master = audio.createGain();
-  master.gain.setValueAtTime(level, when);
-  master.connect(audio.destination);
-
-  const noise = audio.createBufferSource();
-  const filter = audio.createBiquadFilter();
-  const noiseGain = audio.createGain();
-  noise.buffer = clickNoise(audio);
-  filter.type = "bandpass";
-  filter.frequency.setValueAtTime(3800, when);
-  filter.Q.setValueAtTime(0.8, when);
-  noiseGain.gain.setValueAtTime(0.48, when);
-  noiseGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.007);
-  noise.connect(filter).connect(noiseGain).connect(master);
-  noise.start(when);
-  noise.stop(when + 0.012);
-
-  knockTone(audio, when, master, bar, 0.16, ring, bar * 1.55);
-  knockTone(audio, when, master, bar * 2.53, 0.28, ring * 0.62);
-  knockTone(audio, when, master, Math.max(3200, bar * 4.1), 0.08, 0.01);
+  const buffer = clickBuffers.get(audio)?.[kind];
+  if (!buffer) return;
+  const source = audio.createBufferSource();
+  const gain = audio.createGain();
+  source.buffer = buffer;
+  gain.gain.setValueAtTime(CLICKS[kind].gain, when);
+  source.connect(gain).connect(audio.destination);
+  source.start(when);
 }
 
 export type Player = {
@@ -135,7 +115,11 @@ export function createPlayer(): Player {
         }
         timer = window.setTimeout(pump, 50);
       };
-      pump();
+      void readyClicks(audio).then(() => {
+        if (!playing || context !== audio) return;
+        if (audio.currentTime > startAt) startAt = audio.currentTime + 0.05;
+        pump();
+      });
     },
     stop() {
       playing = false;
