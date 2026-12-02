@@ -1,0 +1,5 @@
+node_modules
+dist
+scripts/check.mjs
+.DS_Store
+*.local

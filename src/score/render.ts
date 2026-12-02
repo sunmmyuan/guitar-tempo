@@ -1,0 +1,295 @@
+import {
+  Accidental,
+  Annotation,
+  Beam,
+  Bend,
+  Curve,
+  Formatter,
+  Renderer,
+  Stave,
+  StaveNote,
+  Stem,
+  TabNote,
+  TabSlide,
+  TabStave,
+  TabTie,
+  Tuplet,
+  Vibrato,
+  Voice,
+  type StemmableNote,
+} from "vexflow";
+import { measureSixteenths, restTokens, rhythmById, type Onset } from "../model/rhythm";
+import type { NoteTech, ScoreLine, ScoreMeasure, ScoreNote } from "../model/score";
+import { accidentalOf, midiAt, midiToVexKey } from "../model/theory";
+
+const INK = "#f3ecdf";
+const PAPER = "#14110e";
+const STAVE_Y = 18;
+const TAB_Y = 108;
+const LINE_HEIGHT = 196;
+
+function inkStyle(ink: string) {
+  return { fillStyle: ink, strokeStyle: ink };
+}
+
+type Drawn = {
+  stave: StaveNote;
+  tab: TabNote;
+  rest: boolean;
+  beamable: boolean;
+  tuplet: boolean;
+  techs: NoteTech[];
+  cell: number;
+  note: number;
+};
+
+function pair(note: ScoreNote | null, onset: Onset, ink: string): Drawn {
+  const rest = onset.rest || note == null;
+  const mute = Boolean(note?.mute);
+  const pitched = Boolean(note && note.fret != null && !mute);
+  const midi = pitched && note ? midiAt(note.string, note.fret as number) : null;
+  const duration = onset.vex;
+  const stave = new StaveNote({
+    keys: [midi == null ? "b/4" : midiToVexKey(midi)],
+    duration,
+    type: rest ? "r" : mute ? "x" : undefined,
+  });
+  if (midi != null && accidentalOf(midi)) stave.addModifier(new Accidental("#"), 0);
+  stave.setStemDirection(Stem.UP);
+  stave.setStyle(inkStyle(ink));
+  const tab = new TabNote(
+    {
+      positions: [{
+        str: note ? 6 - note.string : 3,
+        fret: mute ? "x" : note?.fret == null ? "–" : String(note.fret),
+      }],
+      duration,
+      type: rest ? "r" : undefined,
+    },
+    false,
+  );
+  tab.setStyle(inkStyle(ink));
+  const techs = note?.techs ?? [];
+  if (!rest) paintTechs(tab, techs, ink);
+  return {
+    stave,
+    tab,
+    rest,
+    beamable: !rest && onset.span < 4,
+    tuplet: Boolean(onset.tuplet) && !rest,
+    techs,
+    cell: -1,
+    note: -1,
+  };
+}
+
+function paintTechs(tab: TabNote, techs: NoteTech[], ink: string) {
+  let line = 0;
+  const label = (text: string) => {
+    const mark = new Annotation(text)
+      .setJustification(Annotation.HorizontalJustify.CENTER)
+      .setVerticalJustification(Annotation.VerticalJustify.TOP)
+      .setTextLine(line);
+    mark.setFont("sans-serif", 11, "bold");
+    mark.setStyle(inkStyle(ink));
+    tab.addModifier(mark, 0);
+    line += 1;
+  };
+  if (techs.includes("hammer")) label("H");
+  if (techs.includes("pull")) label("P");
+  if (techs.includes("palm")) label("PM");
+  if (techs.includes("harmonic")) label("<>");
+  if (techs.includes("tap")) label("T");
+  if (techs.includes("bend") || techs.includes("bendHalf") || techs.includes("release")) {
+    const up = !techs.includes("release");
+    const text = techs.includes("bendHalf") ? "1/2" : up ? "1" : "";
+    const bend = new Bend(text, false, [{ type: up ? Bend.UP : Bend.DOWN, text }]);
+    bend.render_options.line_style = ink;
+    bend.setTextLine(line);
+    tab.addModifier(bend, 0);
+    line += 1;
+  }
+  if (techs.includes("vibrato")) {
+    const vibrato = new Vibrato().setVibratoWidth(18);
+    vibrato.setTextLine(line);
+    tab.addModifier(vibrato, 0);
+  }
+}
+
+function notesFor(measure: ScoreMeasure, numerator: number, denominator: number, ink: string) {
+  const drawn: Drawn[] = [];
+  let used = 0;
+  measure.cells.forEach((cell, cellIndex) => {
+    const rhythm = rhythmById(cell.rhythm);
+    let noteIndex = 0;
+    for (const onset of rhythm.onsets) {
+      const note = onset.rest ? -1 : noteIndex;
+      const source = onset.rest ? null : (cell.notes[noteIndex++] ?? null);
+      const built = pair(source, onset, ink);
+      built.cell = cellIndex;
+      built.note = note;
+      drawn.push(built);
+    }
+    used += rhythm.sixteenths;
+  });
+  for (const token of restTokens(Math.max(0, measureSixteenths(numerator, denominator) - used))) {
+    drawn.push(pair(null, { pos: 0, span: 4, rest: true, vex: token }, ink));
+  }
+  return drawn;
+}
+
+function groupsOf(drawn: Drawn[]): Drawn[][] {
+  const groups = new Map<number, Drawn[]>();
+  for (const item of drawn) {
+    if (item.cell < 0) continue;
+    const group = groups.get(item.cell) ?? [];
+    group.push(item);
+    groups.set(item.cell, group);
+  }
+  return [...groups.values()];
+}
+
+function tupletsFor(drawn: Drawn[]): Tuplet[] {
+  const tuplets: Tuplet[] = [];
+  for (const group of groupsOf(drawn)) {
+    const notes = group.filter((item) => item.tuplet).map((item) => item.stave);
+    if (notes.length >= 3) tuplets.push(new Tuplet(notes));
+  }
+  return tuplets;
+}
+
+function beamsFor(drawn: Drawn[], ink: string): Beam[] {
+  const beams: Beam[] = [];
+  for (const group of groupsOf(drawn)) {
+    let run: StemmableNote[] = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const beam = new Beam(run);
+        beam.setStyle(inkStyle(ink));
+        beams.push(beam);
+      }
+      run = [];
+    };
+    for (const item of group) {
+      if (item.beamable) run.push(item.stave);
+      else flush();
+    }
+    flush();
+  }
+  return beams;
+}
+
+function drawLinks(context: ReturnType<Renderer["getContext"]>, drawn: Drawn[], ink: string) {
+  for (let index = 0; index < drawn.length; index += 1) {
+    const techs = drawn[index].techs;
+    const slide = techs.includes("slide");
+    const legato = techs.includes("slur") || techs.includes("hammer") || techs.includes("pull");
+    if (!slide && !legato) continue;
+    let next = index + 1;
+    while (next < drawn.length && drawn[next].rest) next += 1;
+    if (next >= drawn.length) continue;
+    const notes = {
+      first_note: drawn[index].tab,
+      last_note: drawn[next].tab,
+      first_indices: [0],
+      last_indices: [0],
+    };
+    if (slide) {
+      const mark = new TabSlide(notes);
+      mark.setStyle(inkStyle(ink));
+      mark.setContext(context).draw();
+    }
+    if (legato) {
+      const tie = new TabTie(notes);
+      tie.setStyle(inkStyle(ink));
+      tie.setContext(context).draw();
+      const curve = new Curve(drawn[index].stave, drawn[next].stave, {
+        thickness: 2,
+        position: Curve.Position.NEAR_HEAD,
+        position_end: Curve.Position.NEAR_HEAD,
+        invert: true,
+        y_shift: -8,
+      });
+      curve.setStyle(inkStyle(ink));
+      curve.setContext(context).draw();
+    }
+  }
+}
+
+function tagHits(drawn: Drawn[], measure: number) {
+  for (const item of drawn) {
+    if (item.note < 0) continue;
+    for (const note of [item.stave, item.tab]) {
+      const el = note.getSVGElement();
+      if (!el) continue;
+      el.dataset.measure = String(measure);
+      el.dataset.cell = String(item.cell);
+      el.dataset.note = String(item.note);
+      el.classList.add("score-hit");
+    }
+  }
+}
+
+function drawMeasure(
+  context: ReturnType<Renderer["getContext"]>,
+  measure: ScoreMeasure,
+  measureIndex: number,
+  x: number,
+  width: number,
+  numerator: number,
+  denominator: number,
+  lead: boolean,
+  ink: string,
+) {
+  const drawn = notesFor(measure, numerator, denominator, ink);
+  const tuplets = tupletsFor(drawn);
+  const stave = new Stave(x, STAVE_Y, width, { spacing_between_lines_px: 8, space_above_staff_ln: 2, space_below_staff_ln: 1 });
+  const tab = new TabStave(x, TAB_Y, width, { spacing_between_lines_px: 8, space_above_staff_ln: 2, space_below_staff_ln: 1 });
+  if (lead) {
+    stave.addClef("treble").addTimeSignature(`${numerator}/${denominator}`);
+    tab.addClef("tab");
+  }
+  stave.setStyle(inkStyle(ink));
+  tab.setStyle(inkStyle(ink));
+  stave.setContext(context).draw();
+  tab.setContext(context).draw();
+  const voice = new Voice({ num_beats: numerator, beat_value: denominator }).setMode(Voice.Mode.SOFT);
+  const tabVoice = new Voice({ num_beats: numerator, beat_value: denominator }).setMode(Voice.Mode.SOFT);
+  voice.addTickables(drawn.map((item) => item.stave));
+  tabVoice.addTickables(drawn.map((item) => item.tab));
+  new Formatter().joinVoices([voice, tabVoice]).format([voice, tabVoice], width - (lead ? 78 : 18));
+  const beams = beamsFor(drawn, ink);
+  voice.draw(context, stave);
+  tabVoice.draw(context, tab);
+  tagHits(drawn, measureIndex);
+  for (const beam of beams) beam.setContext(context).draw();
+  for (const tuplet of tuplets) tuplet.setContext(context).draw();
+  drawLinks(context, drawn, ink);
+}
+
+export function renderLine(
+  element: HTMLDivElement,
+  line: ScoreLine,
+  numerator: number,
+  denominator: number,
+  ink = INK,
+  paper = PAPER,
+) {
+  const widths = line.measures.map((measure, index) => {
+    const count = Math.max(1, measure.cells.reduce((sum, cell) => sum + rhythmById(cell.rhythm).onsets.length, 0));
+    return Math.max(index === 0 ? 196 : 132, count * 28 + (index === 0 ? 64 : 14));
+  });
+  const width = widths.reduce((sum, item) => sum + item, 0) + 16;
+  element.innerHTML = "";
+  const renderer = new Renderer(element, Renderer.Backends.SVG);
+  renderer.resize(width, LINE_HEIGHT);
+  const context = renderer.getContext();
+  context.setBackgroundFillStyle(paper);
+  context.setFillStyle(ink);
+  context.setStrokeStyle(ink);
+  let x = 6;
+  line.measures.forEach((measure, index) => {
+    drawMeasure(context, measure, index, x, widths[index], numerator, denominator, index === 0, ink);
+    x += widths[index];
+  });
+}

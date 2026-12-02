@@ -1,0 +1,564 @@
+import { useEffect, useRef, useState } from "react";
+import type { useEar } from "../audio/useEar";
+import { playMidi, playPitchClasses, resumeAudio, type Player } from "../audio/engine";
+import { getAudio } from "../audio/engine";
+import { useWakeLock } from "../audio/wake";
+import { ChordCard, Fretboard, StringLane, type NeckDot } from "../components/Fretboard";
+import { naturalMinorDots, naturalShiftRange, pentatonicDots, shiftRange } from "../model/boxes";
+import { CAGED, LESSON_CHORDS, judgeChord, lessonById, maxPosition, pcNames, shapeAt, type ChordShape } from "../model/chords";
+import { buildBeatClicks } from "../model/rhythm";
+import {
+  NOTE_NAMES,
+  SCALES,
+  STRING_LABELS,
+  midiAt,
+  midiToName,
+  pitchClass,
+  positionsOf,
+  randomInt,
+  type ScaleId,
+} from "../model/theory";
+import type { FretState, MetroState } from "../storage";
+
+type Ear = ReturnType<typeof useEar>;
+type TechKind = "bend" | "hammer" | "pull" | "slide";
+type TechQuestion = { kind: TechKind; string: number; from: number; to: number; since: number; done: boolean };
+type NameQuestion = { midi: number; since: number; done: boolean };
+type EarQuestion = { midi: number; since: number; revealed: boolean; done: boolean };
+
+const MODES: { id: FretState["mode"]; label: string }[] = [
+  { id: "view", label: "查看" },
+  { id: "name", label: "找音" },
+  { id: "ear", label: "听同音" },
+  { id: "chord", label: "和弦" },
+  { id: "boxes", label: "五声" },
+  { id: "changes", label: "换和弦" },
+  { id: "tech", label: "手法" },
+];
+
+const TECHS: { id: TechKind; label: string; copy: string }[] = [
+  { id: "bend", label: "推弦", copy: "先弹出原音，再推到目标音高。" },
+  { id: "hammer", label: "击弦", copy: "先弹低音，再用左手击出高音。" },
+  { id: "pull", label: "勾弦", copy: "先弹高音，再勾到低音。" },
+  { id: "slide", label: "滑弦", copy: "从起点滑到终点。" },
+];
+
+export function FretboardPage(props: {
+  fret: FretState;
+  onFret: (fret: FretState) => void;
+  metro: MetroState;
+  ear: Ear;
+  player: Player;
+}) {
+  const { fret, onFret, ear } = props;
+  const [focus, setFocus] = useState<number | null>(null);
+  const [viewFrom, setViewFrom] = useState(0);
+  const [shapeOn, setShapeOn] = useState(false);
+  const [shapeShift, setShapeShift] = useState(0);
+  const [nameQ, setNameQ] = useState<NameQuestion | null>(null);
+  const [earQ, setEarQ] = useState<EarQuestion | null>(null);
+  const [chordId, setChordId] = useState("C");
+  const [covered, setCovered] = useState(false);
+  const [place, setPlace] = useState<"lesson" | "shape">("lesson");
+  const [movable, setMovable] = useState<ChordShape["id"]>("E");
+  const [position, setPosition] = useState(0);
+  const [majorBoxes, setMajorBoxes] = useState(false);
+  const [boxShift, setBoxShift] = useState(0);
+  const [picked, setPicked] = useState<string[]>(["G", "D"]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [marks, setMarks] = useState<string[]>([]);
+  const [measure, setMeasure] = useState(0);
+  const [tech, setTech] = useState<TechKind>("bend");
+  const [techQ, setTechQ] = useState<TechQuestion | null>(null);
+  const quizzing = running
+    || (fret.mode === "name" && nameQ != null)
+    || (fret.mode === "ear" && earQ != null)
+    || (fret.mode === "tech" && techQ != null);
+  useWakeLock(quizzing);
+  const seen = useRef(0);
+  const matched = useRef(false);
+  const measureRef = useRef(0);
+  const binsRef = useRef(ear.bins);
+  binsRef.current = ear.bins;
+
+  useEffect(() => {
+    const history = ear.history.current;
+    if (history.length === seen.current) return;
+    const fresh = history.slice(seen.current);
+    seen.current = history.length;
+    if (fret.mode === "name" && nameQ && !nameQ.done) {
+      const hit = fresh.find((event) => event.time >= nameQ.since && event.midi === nameQ.midi);
+      if (hit) {
+        setNameQ({ ...nameQ, done: true });
+        bump("name");
+      }
+    }
+    if (fret.mode === "ear" && earQ && !earQ.done) {
+      const hit = fresh.find((event) => event.time >= earQ.since && event.midi === earQ.midi);
+      if (hit) {
+        setEarQ({ ...earQ, done: true, revealed: true });
+        bump("ear");
+      }
+    }
+    if (fret.mode === "tech" && techQ && !techQ.done) {
+      const from = midiAt(techQ.string, techQ.from);
+      const to = midiAt(techQ.string, techQ.to);
+      const relevant = ear.history.current.filter((event) => event.time >= techQ.since);
+      const first = relevant.find((event) => event.midi === from);
+      const second = relevant.find((event) => event.midi === to && first && event.time > first.time);
+      if (second) {
+        setTechQ({ ...techQ, done: true });
+        bump(techQ.kind);
+      }
+    }
+  }, [ear.live, fret.mode, nameQ, earQ, techQ]);
+
+  useEffect(() => {
+    if (!running) {
+      props.player.stop();
+      return;
+    }
+    const built = buildBeatClicks(props.metro.bpm, props.metro.numerator, props.metro.denominator, props.metro.accents);
+    props.player.start(built.events, built.measureSec);
+    measureRef.current = 0;
+    matched.current = false;
+    setMeasure(0);
+    setMarks([]);
+    let frame = 0;
+    const tick = () => {
+      const audio = getAudio();
+      const next = Math.max(0, Math.floor((audio.currentTime - props.player.startAt) / props.player.measureSec));
+      const slot = picked[measureRef.current % picked.length];
+      const expected = lessonById(slot).pcs;
+      if (binsRef.current && judgeChord(binsRef.current, expected).ok) matched.current = true;
+      if (next !== measureRef.current) {
+        const judgement = judgeChord(binsRef.current ?? [], expected);
+        const mark = matched.current || judgement.ok ? "对" : binsRef.current ? "再试" : "没听到";
+        setMarks((list) => [...list, mark]);
+        matched.current = false;
+        measureRef.current = next;
+        setMeasure(next);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      props.player.stop();
+    };
+  }, [running, picked, props.metro, props.player]);
+
+  function bump(kind: string) {
+    onFret({ ...fret, correct: { ...fret.correct, [kind]: (fret.correct[kind] ?? 0) + 1 } });
+  }
+
+  const heard = ear.live?.inTune ? positionsOf((midi) => pitchClass(midi) === pitchClass(ear.live!.midi)).map((dot) => ({ string: dot.string, fret: dot.fret })) : [];
+  const dots = viewDots();
+  const reveal = (fret.mode === "name" && Boolean(nameQ?.done)) || (fret.mode === "ear" && Boolean(earQ?.done));
+  const shown = fret.mode === "name" || fret.mode === "ear" ? cluster(dots) : dots;
+  const neck = fret.mode === "view" && !shapeOn
+    ? { from: viewFrom, to: Math.min(24, viewFrom + 4) }
+    : fret.mode === "view" || fret.mode === "boxes" || reveal
+      ? fretSpan(shown)
+      : null;
+
+  function lookAt(pitch: number | null) {
+    setFocus(pitch);
+    if (pitch == null) return;
+    setViewFrom((current) => snapWindow(pitch, current));
+  }
+
+  function viewDots(): NeckDot[] {
+    if (fret.mode === "view") {
+      if (shapeOn) {
+        return naturalMinorDots(fret.root, shapeShift).map((dot) => ({ string: dot.string, fret: dot.fret, role: dot.root ? "root" as const : "ghost" as const }));
+      }
+      const inside = (fretNumber: number) => fretNumber >= viewFrom && fretNumber <= viewFrom + 4;
+      if (focus != null) {
+        return positionsOf((midi) => pitchClass(midi) === focus).filter((dot) => inside(dot.fret)).map((dot) => ({
+          string: dot.string,
+          fret: dot.fret,
+          role: "target" as const,
+        }));
+      }
+      const scale = SCALES.find((item) => item.id === fret.scale);
+      if (!scale) return [];
+      return positionsOf((midi) => scale.intervals.includes((pitchClass(midi) - fret.root + 12) % 12)).filter((dot) => inside(dot.fret)).map((dot) => ({
+        string: dot.string,
+        fret: dot.fret,
+        role: pitchClass(dot.midi) === fret.root ? "root" as const : "scale" as const,
+      }));
+    }
+    if (fret.mode === "name" && nameQ?.done) {
+      return positionsOf((midi) => pitchClass(midi) === pitchClass(nameQ.midi)).map((dot) => ({ string: dot.string, fret: dot.fret, role: "target" as const }));
+    }
+    if (fret.mode === "ear" && earQ?.done) {
+      return positionsOf((midi) => pitchClass(midi) === pitchClass(earQ.midi)).map((dot) => ({ string: dot.string, fret: dot.fret, role: "target" as const }));
+    }
+    if (fret.mode === "chord") {
+      if (covered && place === "lesson") return [];
+      const frets = place === "shape"
+        ? shapeAt(CAGED.find((item) => item.id === movable) ?? CAGED[3], position).frets
+        : lessonById(chordId).frets;
+      return frets.flatMap((fretNumber, string) => (fretNumber == null ? [] : [{ string, fret: fretNumber, role: "root" as const }]));
+    }
+    if (fret.mode === "boxes") {
+      return pentatonicDots(fret.root, majorBoxes, boxShift).map((dot) => ({
+        string: dot.string,
+        fret: dot.fret,
+        role: dot.root ? "root" as const : "scale" as const,
+      }));
+    }
+    if (fret.mode === "tech" && techQ) {
+      return [
+        { string: techQ.string, fret: techQ.from, role: "target" },
+        { string: techQ.string, fret: techQ.to, role: "ghost" },
+      ];
+    }
+    return [];
+  }
+
+  const lesson = lessonById(chordId);
+  const shape = CAGED.find((item) => item.id === movable) ?? CAGED[3];
+  const moved = shapeAt(shape, position);
+  const range = shiftRange(fret.root, majorBoxes);
+  const minorRange = naturalShiftRange(fret.root);
+  const currentChange = running ? lessonById(picked[measure % picked.length]) : null;
+  const liveJudgement = covered && ear.bins ? judgeChord(ear.bins, lesson.pcs) : null;
+  const movableJudgement = ear.bins ? judgeChord(ear.bins, moved.pcs) : null;
+
+  const modeLabel = MODES.find((mode) => mode.id === fret.mode)?.label ?? "查看";
+
+  return (
+    <section className="sheet fret-page">
+      <button className="mode-switch" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>
+        <span>练习</span>
+        <strong>{modeLabel}</strong>
+      </button>
+      {menuOpen && (
+        <>
+          <button className="side-scrim" aria-label="关闭菜单" onClick={() => setMenuOpen(false)} />
+          <nav className="mode-menu" aria-label="指板功能">
+            {MODES.map((mode) => (
+              <button
+                key={mode.id}
+                className={fret.mode === mode.id ? "on" : ""}
+                onClick={() => { setRunning(false); onFret({ ...fret, mode: mode.id }); setMenuOpen(false); }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
+
+      {fret.mode === "view" && (
+        <>
+          <div className="fret-stage">
+            {neck && (
+              <Fretboard
+                dots={dots}
+                heard={heard}
+                from={neck.from}
+                to={neck.to}
+                onPick={!shapeOn ? (string, fretNumber) => {
+                  const pitch = pitchClass(midiAt(string, fretNumber));
+                  if (focus === pitch) lookAt(null);
+                  else {
+                    setFocus(pitch);
+                    setViewFrom(Math.max(0, Math.min(20, fretNumber - 1)));
+                  }
+                } : undefined}
+              />
+            )}
+          </div>
+          <div className="fret-dock">
+            <div className="dock-row">
+              <label className="field">
+                <span>根音</span>
+                <select aria-label="根音" value={fret.root} onChange={(event) => onFret({ ...fret, root: Number(event.target.value) })}>
+                  {NOTE_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>音阶</span>
+                <select aria-label="音阶" value={fret.scale ?? ""} onChange={(event) => onFret({ ...fret, scale: event.target.value ? event.target.value as ScaleId : null })}>
+                  <option value="">不看</option>
+                  {SCALES.map((scale) => <option key={scale.id} value={scale.id}>{scale.label}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>点亮</span>
+                <select aria-label="点亮" value={focus ?? ""} onChange={(event) => lookAt(event.target.value === "" ? null : Number(event.target.value))}>
+                  <option value="">无</option>
+                  {NOTE_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="dock-row">
+              {shapeOn ? (
+                <div className="stepper" aria-label="指型位置">
+                  <button disabled={shapeShift <= minorRange.min} onClick={() => setShapeShift((value) => value - 1)}>下</button>
+                  <button disabled={shapeShift >= minorRange.max} onClick={() => setShapeShift((value) => value + 1)}>上</button>
+                </div>
+              ) : (
+                <div className="stepper" aria-label="把位">
+                  <button disabled={viewFrom <= 0} onClick={() => setViewFrom((value) => Math.max(0, value - 1))}>低</button>
+                  <button disabled={viewFrom >= 20} onClick={() => setViewFrom((value) => Math.min(20, value + 1))}>高</button>
+                </div>
+              )}
+              <button className={shapeOn ? "toggle on" : "toggle"} onClick={() => setShapeOn((value) => !value)}>自然小调指型</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {fret.mode === "boxes" && (
+        <>
+          <div className="fret-stage">
+            {neck && <Fretboard dots={dots} heard={heard} from={neck.from} to={neck.to} />}
+          </div>
+          <div className="fret-dock">
+            <div className="dock-row">
+              <label className="field">
+                <span>根音</span>
+                <select aria-label="根音" value={fret.root} onChange={(event) => { setBoxShift(0); onFret({ ...fret, root: Number(event.target.value) }); }}>
+                  {NOTE_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>五声</span>
+                <div className="seg" aria-label="五声">
+                  <button className={!majorBoxes ? "on" : ""} onClick={() => { setMajorBoxes(false); setBoxShift(0); }}>小调</button>
+                  <button className={majorBoxes ? "on" : ""} onClick={() => { setMajorBoxes(true); setBoxShift(0); }}>大调</button>
+                </div>
+              </label>
+              <label className="field">
+                <span>把位</span>
+                <div className="stepper">
+                  <button disabled={boxShift <= range.min} onClick={() => setBoxShift((value) => value - 1)}>低</button>
+                  <button disabled={boxShift >= range.max} onClick={() => setBoxShift((value) => value + 1)}>高</button>
+                </div>
+              </label>
+            </div>
+          </div>
+        </>
+      )}
+
+      {fret.mode === "name" && (
+        <>
+          <div className="fret-stage">
+            <p className="ask-name">{nameQ ? midiToName(nameQ.midi) : "准备"}</p>
+            <p className={nameQ?.done ? "ok" : "sub"}>{nameQ?.done ? "对了。这一段里是这个音。" : `已通过 ${fret.correct.name ?? 0} 次`}</p>
+            {reveal && neck && <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />}
+          </div>
+          <button className="play" onClick={() => { void resumeAudio(); setNameQ({ midi: randomGuitarMidi(), since: performance.now(), done: false }); }}>
+            {nameQ ? "下一题" : "出题"}
+          </button>
+        </>
+      )}
+
+      {fret.mode === "ear" && (
+        <>
+          <div className="fret-stage">
+            <p className="ask-name">{!earQ ? "准备" : earQ.revealed || earQ.done ? midiToName(earQ.midi) : "？"}</p>
+            <p className={earQ?.done ? "ok" : "sub"}>{earQ?.done ? "对了。这一段里是同一个音。" : `已通过 ${fret.correct.ear ?? 0} 次`}</p>
+            {reveal && neck && <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />}
+            <div className="text-row">
+              <button disabled={!earQ} onClick={() => earQ && playMidi(earQ.midi)}>再听一次</button>
+              <button disabled={!earQ} onClick={() => earQ && setEarQ({ ...earQ, revealed: true })}>看音名</button>
+            </div>
+          </div>
+          <button
+            className="play"
+            onClick={() => {
+              void resumeAudio().then(() => {
+                const midi = randomLowMidi();
+                setEarQ({ midi, since: performance.now() + 1100, revealed: false, done: false });
+                playMidi(midi);
+              });
+            }}
+          >
+            {earQ ? "下一题" : "出题"}
+          </button>
+        </>
+      )}
+
+      {fret.mode === "chord" && (
+        <>
+          <div className="fret-stage">
+            {place === "lesson" && !covered && <ChordCard name={lesson.name} frets={lesson.frets} />}
+            {place === "lesson" && covered && <p className="ask-name">盖住了</p>}
+            {place === "shape" && <ChordCard name={moved.name} frets={moved.frets} />}
+          </div>
+          <div className="fret-dock">
+            <div className="dock-row">
+              <label className="field">
+                <span>方式</span>
+                <div className="seg" aria-label="和弦方式">
+                  <button className={place === "lesson" ? "on" : ""} onClick={() => setPlace("lesson")}>开放</button>
+                  <button className={place === "shape" ? "on" : ""} onClick={() => setPlace("shape")}>换把位</button>
+                </div>
+              </label>
+              {place === "lesson" ? (
+                <label className="field">
+                  <span>和弦</span>
+                  <select aria-label="和弦" value={chordId} onChange={(event) => { setChordId(event.target.value); setCovered(false); }}>
+                    {LESSON_CHORDS.map((chord) => <option key={chord.id} value={chord.id}>{chord.name}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <label className="field">
+                  <span>把位型</span>
+                  <select aria-label="把位型" value={movable} onChange={(event) => { setMovable(event.target.value as ChordShape["id"]); setPosition(0); }}>
+                    {CAGED.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="dock-row">
+              {place === "shape" && (
+                <div className="stepper" aria-label="把位高低">
+                  <button disabled={position <= 0} onClick={() => setPosition((value) => value - 1)}>低一把</button>
+                  <button disabled={position >= maxPosition(shape)} onClick={() => setPosition((value) => value + 1)}>高一把</button>
+                </div>
+              )}
+              <button className="toggle" onClick={() => { void resumeAudio().then(() => playPitchClasses(place === "lesson" ? lesson.pcs : moved.pcs)); }}>听一下</button>
+              {place === "lesson" && (
+                <button className={covered ? "toggle on" : "toggle"} onClick={() => setCovered((value) => !value)}>{covered ? "显示" : "盖住"}</button>
+              )}
+            </div>
+            {place === "lesson" && liveJudgement && <p className={liveJudgement.ok ? "ok" : "sub"}>{liveJudgement.ok ? "和弦对了" : describeJudge(liveJudgement)}</p>}
+            {place === "shape" && movableJudgement && <p className={movableJudgement.ok ? "ok" : "sub"}>{movableJudgement.ok ? "这个把位弹对了" : describeJudge(movableJudgement)}</p>}
+          </div>
+        </>
+      )}
+
+      {fret.mode === "changes" && (
+        <>
+          <div className="fret-stage">
+            <p className="ask-name">{currentChange ? currentChange.name : picked.map((id) => lessonById(id).name).join("  ") || "还没选"}</p>
+            <p className="hint">{picked.length === 2 || picked.length === 4 ? "每小节换一个" : `选 2 个或 4 个才开始，现在 ${picked.length} 个`}</p>
+            {marks.length > 0 && <p className="sub">{marks.slice(-6).join("  ")}</p>}
+          </div>
+          <div className="fret-dock">
+            <div className="dock-row">
+              {picked.map((id) => (
+                <button key={id} className="toggle on" onClick={() => setPicked((list) => list.filter((item) => item !== id))}>{lessonById(id).name}</button>
+              ))}
+              {picked.length < 4 && (
+                <select
+                  aria-label="加入和弦"
+                  value=""
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!value) return;
+                    setPicked((list) => list.includes(value) || list.length >= 4 ? list : [...list, value]);
+                  }}
+                >
+                  <option value="">加入</option>
+                  {LESSON_CHORDS.filter((chord) => !picked.includes(chord.id)).map((chord) => <option key={chord.id} value={chord.id}>{chord.name}</option>)}
+                </select>
+              )}
+            </div>
+            <button
+              className="play"
+              disabled={picked.length !== 2 && picked.length !== 4}
+              onClick={() => {
+                if (running) setRunning(false);
+                else void resumeAudio().then(() => ear.start().then(() => setRunning(true)));
+              }}
+            >
+              {running ? "停止" : "开始"}
+            </button>
+          </div>
+        </>
+      )}
+
+      {fret.mode === "tech" && (
+        <>
+          <div className="seg tech-seg" aria-label="手法">
+            {TECHS.map((item) => (
+              <button key={item.id} className={tech === item.id ? "on" : ""} onClick={() => { setTech(item.id); setTechQ(null); }}>{item.label}</button>
+            ))}
+          </div>
+          <div className="fret-stage">
+            {techQ && <StringLane label={`${STRING_LABELS[techQ.string]}弦`} from={techQ.from} to={techQ.to} done={techQ.done} />}
+            <p className="hint">{TECHS.find((item) => item.id === tech)?.copy}</p>
+            <p className={techQ?.done ? "ok" : "sub"}>{techQ?.done ? "顺序和落点都对。" : `已通过 ${fret.correct[tech] ?? 0} 次`}</p>
+          </div>
+          <button className="play" onClick={() => { void resumeAudio(); setTechQ(makeTech(tech)); }}>
+            {techQ ? "下一题" : "出题"}
+          </button>
+        </>
+      )}
+
+      {ear.status !== "on" && <MicLine ear={ear} />}
+    </section>
+  );
+}
+
+function MicLine(props: { ear: Ear }) {
+  return (
+    <div className="text-row">
+      <button onClick={() => void props.ear.start()}>听琴</button>
+      {props.ear.status === "denied" && <span className="bad">麦克风被拒绝</span>}
+      {props.ear.status === "error" && <span className="bad">麦克风打不开</span>}
+    </div>
+  );
+}
+
+function cluster(dots: NeckDot[]): NeckDot[] {
+  if (!dots.length) return dots;
+  const from = Math.min(...dots.map((dot) => dot.fret));
+  return dots.filter((dot) => dot.fret <= from + 4);
+}
+
+function snapWindow(pitch: number, current: number): number {
+  const frets = positionsOf((midi) => pitchClass(midi) === pitch).map((dot) => dot.fret).sort((a, b) => a - b);
+  if (!frets.length) return current;
+  if (frets.some((fret) => fret >= current && fret <= current + 4)) return current;
+  const next = frets.find((fret) => fret >= current) ?? frets[0];
+  return Math.max(0, Math.min(20, next));
+}
+
+function fretSpan(dots: NeckDot[]): { from: number; to: number } | null {
+  if (!dots.length) return null;
+  const frets = dots.map((dot) => dot.fret);
+  const from = Math.min(...frets);
+  const to = Math.max(...frets);
+  return { from: Math.max(0, from), to: Math.min(24, Math.max(to, from + 3)) };
+}
+
+function describeJudge(result: { missing: number[]; extra: number[]; heard: number[] }) {
+  const parts = [`听到 ${pcNames(result.heard) || "很少"}`];
+  if (result.missing.length) parts.push(`还缺 ${pcNames(result.missing)}`);
+  if (result.extra.length) parts.push(`多了 ${pcNames(result.extra)}`);
+  return parts.join("，");
+}
+
+function randomGuitarMidi(): number {
+  return midiAt(randomInt(0, 5), randomInt(0, 12));
+}
+
+function randomLowMidi(): number {
+  return midiAt(randomInt(0, 5), randomInt(0, 12));
+}
+
+function makeTech(kind: TechKind): TechQuestion {
+  const string = randomInt(0, 5);
+  const since = performance.now();
+  if (kind === "bend") {
+    const semis = Math.random() < 0.5 ? 1 : 2;
+    const from = randomInt(0, 24 - semis);
+    return { kind, string, from, to: from + semis, since, done: false };
+  }
+  const span = kind === "slide" ? 2 : randomInt(2, 3);
+  if (kind === "pull") {
+    const to = randomInt(0, 24 - span);
+    return { kind, string, from: to + span, to, since, done: false };
+  }
+  const from = randomInt(0, 24 - span);
+  return { kind, string, from, to: from + span, since, done: false };
+}
