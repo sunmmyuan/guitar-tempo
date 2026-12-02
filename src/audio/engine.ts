@@ -18,66 +18,72 @@ export function referenceBlocking(): boolean {
   return performance.now() < referenceUntil;
 }
 
-const TICK: Record<ClickKind, number> = { accent: 1760, normal: 1318, soft: 988 };
-const BODY: Record<ClickKind, number> = { accent: 880, normal: 659, soft: 494 };
-const TICK_GAIN: Record<ClickKind, number> = { accent: 0.36, normal: 0.28, soft: 0.2 };
-const BODY_GAIN: Record<ClickKind, number> = { accent: 0.09, normal: 0.07, soft: 0.05 };
+// Dry woodblock, the click commercial metronomes use. A stick attack plus two
+// inharmonic partials, finished within a few dozen milliseconds. The knock sits
+// above the guitar instead of holding a tone inside the same range.
+const KNOCK: Record<ClickKind, { bar: number; level: number; ring: number }> = {
+  accent: { bar: 1180, level: 0.86, ring: 0.032 },
+  normal: { bar: 910, level: 0.7, ring: 0.024 },
+  soft: { bar: 760, level: 0.52, ring: 0.018 },
+};
 
 let noiseBuffer: AudioBuffer | null = null;
 let noiseOwner: AudioContext | null = null;
 
 function clickNoise(audio: AudioContext): AudioBuffer {
   if (noiseBuffer && noiseOwner === audio) return noiseBuffer;
-  const length = Math.floor(audio.sampleRate * 0.02);
+  const length = Math.floor(audio.sampleRate * 0.03);
   const buffer = audio.createBuffer(1, length, audio.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let index = 0; index < length; index += 1) {
-    const envelope = 1 - index / length;
-    data[index] = (Math.random() * 2 - 1) * envelope * envelope;
-  }
+  for (let index = 0; index < length; index += 1) data[index] = Math.random() * 2 - 1;
   noiseBuffer = buffer;
   noiseOwner = audio;
   return buffer;
 }
 
-function scheduleClick(audio: AudioContext, when: number, kind: ClickKind, duration: number) {
-  const hold = Math.min(0.42, Math.max(0.045, duration * 0.85));
+function knockTone(
+  audio: AudioContext,
+  when: number,
+  master: GainNode,
+  frequency: number,
+  peak: number,
+  decay: number,
+  strike?: number,
+) {
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(strike ?? frequency, when);
+  if (strike) osc.frequency.exponentialRampToValueAtTime(frequency, when + 0.007);
+  gain.gain.setValueAtTime(peak, when);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + decay);
+  osc.connect(gain).connect(master);
+  osc.start(when);
+  osc.stop(when + decay + 0.02);
+}
 
-  const tick = audio.createOscillator();
-  const tickGain = audio.createGain();
-  tick.type = "sine";
-  tick.frequency.setValueAtTime(TICK[kind], when);
-  tickGain.gain.setValueAtTime(0.0001, when);
-  tickGain.gain.exponentialRampToValueAtTime(TICK_GAIN[kind], when + 0.002);
-  tickGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.036);
-  tick.connect(tickGain).connect(audio.destination);
-  tick.start(when);
-  tick.stop(when + 0.05);
+function scheduleClick(audio: AudioContext, when: number, kind: ClickKind) {
+  const { bar, level, ring } = KNOCK[kind];
+  const master = audio.createGain();
+  master.gain.setValueAtTime(level, when);
+  master.connect(audio.destination);
 
   const noise = audio.createBufferSource();
   const filter = audio.createBiquadFilter();
   const noiseGain = audio.createGain();
   noise.buffer = clickNoise(audio);
-  filter.type = "highpass";
-  filter.frequency.setValueAtTime(2400, when);
-  noiseGain.gain.setValueAtTime(kind === "soft" ? 0.1 : kind === "normal" ? 0.18 : 0.26, when);
-  noiseGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.014);
-  noise.connect(filter).connect(noiseGain).connect(audio.destination);
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(3800, when);
+  filter.Q.setValueAtTime(0.8, when);
+  noiseGain.gain.setValueAtTime(0.48, when);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.007);
+  noise.connect(filter).connect(noiseGain).connect(master);
   noise.start(when);
-  noise.stop(when + 0.02);
+  noise.stop(when + 0.012);
 
-  const body = audio.createOscillator();
-  const bodyGain = audio.createGain();
-  const settle = Math.max(when + 0.012, when + hold - 0.03);
-  body.type = "sine";
-  body.frequency.setValueAtTime(BODY[kind], when);
-  bodyGain.gain.setValueAtTime(0.0001, when);
-  bodyGain.gain.exponentialRampToValueAtTime(BODY_GAIN[kind], when + 0.008);
-  bodyGain.gain.setValueAtTime(BODY_GAIN[kind] * 0.72, settle);
-  bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + hold);
-  body.connect(bodyGain).connect(audio.destination);
-  body.start(when);
-  body.stop(when + hold + 0.02);
+  knockTone(audio, when, master, bar, 0.16, ring, bar * 1.55);
+  knockTone(audio, when, master, bar * 2.53, 0.28, ring * 0.62);
+  knockTone(audio, when, master, Math.max(3200, bar * 4.1), 0.08, 0.01);
 }
 
 export type Player = {
@@ -123,7 +129,7 @@ export function createPlayer(): Player {
           const loopStart = startAt + nextLoop * measureSec;
           for (const event of events) {
             const when = loopStart + event.offset;
-            if (when >= now) scheduleClick(context, when, event.kind, event.duration);
+            if (when >= now) scheduleClick(context, when, event.kind);
           }
           nextLoop += 1;
         }
