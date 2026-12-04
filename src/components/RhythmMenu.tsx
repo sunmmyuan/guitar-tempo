@@ -29,6 +29,7 @@ export function RhythmMenu(props: {
         onClick={() => setOpen((value) => !value)}
       >
         <RhythmMark id={props.value} />
+        <span className="rhythm-trigger-name">{rhythmById(props.value).label}</span>
         <span className="chevron" aria-hidden="true">▾</span>
       </button>
       {open && (
@@ -47,6 +48,7 @@ export function RhythmMenu(props: {
               }}
             >
               <RhythmMark id={item.id} />
+              <span className="rhythm-option-name">{rhythmById(item.id).label}</span>
             </button>
           ))}
         </div>

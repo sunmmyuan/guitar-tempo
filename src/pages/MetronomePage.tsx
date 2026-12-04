@@ -14,6 +14,7 @@ import {
   type Accent,
   type RhythmId,
 } from "../model/rhythm";
+import { useTapTempo } from "../audio/useTap";
 import { useWakeLock } from "../audio/wake";
 import { RhythmMark } from "../components/RhythmMark";
 import { RhythmMenu } from "../components/RhythmMenu";
@@ -39,6 +40,11 @@ export function MetronomePage(props: {
   const [playing, setPlaying] = useState(false);
   const [, frame] = useState(0);
   useWakeLock(playing);
+  const tap = useTapTempo((bpm) => {
+    setDraft(String(bpm));
+    props.onBpm(bpm);
+    if (playing) start(bpm);
+  });
 
   useEffect(() => setDraft(String(metro.bpm)), [metro.bpm]);
   useEffect(() => {
@@ -51,6 +57,35 @@ export function MetronomePage(props: {
     id = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(id);
   }, [playing]);
+
+  useEffect(() => {
+    if (!playing || !metro.ramp) return;
+    let raf = 0;
+    let wraps = 0;
+    let previous = player.playhead() ?? 0;
+    const tick = () => {
+      const head = player.playhead();
+      if (head != null) {
+        if (previous - head > player.measureSec * 0.5) {
+          wraps += 1;
+          if (wraps >= 4) {
+            wraps = 0;
+            if (metro.bpm < 300) {
+              const next = Math.min(300, metro.bpm + 5);
+              setDraft(String(next));
+              props.onBpm(next);
+              start(next);
+              return;
+            }
+          }
+        }
+        previous = head;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, metro.ramp, metro.bpm, player]);
 
   const total = measureSixteenths(metro.numerator, metro.denominator);
   const left = total - usedSixteenths(metro.cells);
@@ -137,6 +172,7 @@ export function MetronomePage(props: {
             onClick={() => setSelected(index)}
           >
             <RhythmMark id={item.id} lit={item.lit} />
+            <small>{rhythmById(item.id).label}</small>
           </button>
         ))}
         {left > 0 && <div className="bar-gap" style={{ flexGrow: left }} aria-label={`还剩 ${formatQuarters(left)} 个四分音符`} />}
@@ -222,19 +258,32 @@ export function MetronomePage(props: {
           />
           <button className="step" onClick={() => commitBpm(String(metro.bpm + 1))} aria-label="快 1">+</button>
         </div>
+        <div className="tempo-actions">
+          <button
+            className="play"
+            disabled={!metro.cells.length}
+            onClick={() => {
+              if (playing) {
+                stop();
+                return;
+              }
+              const bpm = commitBpm(draft);
+              void resumeAudio().then(() => start(bpm));
+            }}
+          >
+            {playing ? "停止" : "播放"}
+          </button>
+          <button className="tap" onClick={tap} aria-label="点按测速">
+            <strong>TAP</strong>
+            <small>测速</small>
+          </button>
+        </div>
         <button
-          className="play"
-          disabled={!metro.cells.length}
-          onClick={() => {
-            if (playing) {
-              stop();
-              return;
-            }
-            const bpm = commitBpm(draft);
-            void resumeAudio().then(() => start(bpm));
-          }}
+          className={`ramp${metro.ramp ? " on" : ""}`}
+          disabled={metro.bpm >= 300}
+          onClick={() => onChange({ ...metro, ramp: !metro.ramp })}
         >
-          {playing ? "停止" : "播放"}
+          {metro.ramp ? "渐进提速中 · 每 4 小节 +5" : "渐进提速 · 每 4 小节 +5"}
         </button>
         <div className="volume">
           <button

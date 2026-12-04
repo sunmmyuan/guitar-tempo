@@ -405,7 +405,7 @@ export function FretboardPage(props: {
       {fret.mode === "chord" && (
         <>
           <div className="fret-stage">
-            {place === "lesson" && !covered && <ChordCard name={lesson.name} frets={lesson.frets} />}
+            {place === "lesson" && !covered && <ChordCard name={lesson.name} frets={lesson.frets} fingers={lesson.fingers} barre={lesson.barre} />}
             {place === "lesson" && covered && <p className="ask-name">盖住了</p>}
             {place === "shape" && <ChordCard name={moved.name} frets={moved.frets} />}
           </div>

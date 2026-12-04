@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { Player } from "../audio/engine";
 import { resumeAudio } from "../audio/engine";
+import { useTapTempo } from "../audio/useTap";
 import { useWakeLock } from "../audio/wake";
 import { RhythmMark } from "../components/RhythmMark";
 import { RhythmMenu } from "../components/RhythmMenu";
@@ -104,6 +105,11 @@ export function ScorePage(props: {
   const [playing, setPlaying] = useState(false);
   const [, frame] = useState(0);
   useWakeLock(playing);
+  const tap = useTapTempo((bpm) => {
+    setDraft(String(bpm));
+    props.onBpm(bpm);
+    if (playing) start(bpm);
+  });
 
   useEffect(() => {
     if (score.lines.every((item) => item.measures.length >= MEASURES_PER_LINE)) return;
@@ -406,20 +412,26 @@ export function ScorePage(props: {
             />
             <button className="step" onClick={() => commitBpm(String(metro.bpm + 1))} aria-label="快 1">+</button>
           </div>
-          <button
-            className="play"
-            disabled={!playable}
-            onClick={() => {
-              if (playing) {
-                stop();
-                return;
-              }
-              const bpm = commitBpm(draft);
-              void resumeAudio().then(() => start(bpm));
-            }}
-          >
-            {playing ? "停止" : "播放"}
-          </button>
+          <div className="tempo-actions">
+            <button
+              className="play"
+              disabled={!playable}
+              onClick={() => {
+                if (playing) {
+                  stop();
+                  return;
+                }
+                const bpm = commitBpm(draft);
+                void resumeAudio().then(() => start(bpm));
+              }}
+            >
+              {playing ? "停止" : "播放"}
+            </button>
+            <button className="tap" onClick={tap} aria-label="点按测速">
+              <strong>TAP</strong>
+              <small>测速</small>
+            </button>
+          </div>
         </div>
       </div>
       {undo && (

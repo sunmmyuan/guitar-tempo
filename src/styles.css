@@ -211,7 +211,7 @@ main {
 }
 .pair .select select { min-height: 48px; font-size: 22px; }
 .pair .rhythm-menu, .pair .rhythm-menu-button { width: 100%; }
-.pair .rhythm-menu-button { min-height: 48px; }
+.pair .rhythm-menu-button { min-height: 60px; }
 .score-page .score-hero { flex: none; overflow: visible; }
 .score-page .score-hero > .line:first-child,
 .score-page .score-hero > .line:last-child { margin: 0; }
@@ -421,6 +421,38 @@ h2 {
   font-weight: 650;
 }
 .play:disabled { opacity: 0.35; }
+.tempo-actions { display: flex; gap: 10px; width: 100%; }
+.tempo-actions .play { flex: 1; width: auto; }
+.tap {
+  flex: 0 0 88px;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 16px;
+  border: 1px solid var(--line-brass);
+  background: var(--field);
+  color: var(--brass-2);
+}
+.tap strong { font-size: 15px; letter-spacing: 0.12em; }
+.tap small { font-size: 10px; color: var(--faint); }
+.ramp {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--muted);
+  font-size: 13px;
+}
+.ramp.on {
+  border-color: rgba(196, 165, 116, 0.6);
+  background: rgba(196, 165, 116, 0.12);
+  color: var(--brass-2);
+}
+.ramp:disabled { opacity: 0.5; }
 .volume { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
 .volume .toggle {
   flex: 0 0 auto;
@@ -536,23 +568,35 @@ h2 {
 .wheel .rhythm-mark { height: 100%; }
 .rhythm-menu { position: relative; }
 .rhythm-menu-button {
+  position: relative;
   width: 100%;
   min-height: 64px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 1px;
+  padding: 4px 24px 4px 10px;
   border-radius: 16px;
   border: 1px solid var(--line-brass);
   background: var(--field);
 }
-.rhythm-menu-button .rhythm-mark { height: 56px; width: min(160px, 46vw); }
-.chevron { color: var(--brass); font-size: 14px; }
+.rhythm-menu-button .rhythm-mark { height: 36px; width: min(120px, 40vw); }
+.rhythm-trigger-name { font-size: 11px; line-height: 1; color: var(--faint); }
+.chevron {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--brass);
+  font-size: 14px;
+}
 .rhythm-menu-list {
   position: absolute;
   z-index: 5;
-  left: 0;
+  left: auto;
   right: 0;
+  width: min(360px, calc(100vw - 40px));
   top: calc(100% + 6px);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -564,7 +608,12 @@ h2 {
   box-shadow: var(--shadow);
 }
 .rhythm-menu-list button {
-  min-height: 52px;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   border: 0;
   border-radius: 12px;
   background: transparent;
@@ -572,7 +621,9 @@ h2 {
 }
 .rhythm-menu-list button.on { background: rgba(196, 165, 116, 0.16); }
 .rhythm-menu-list button:disabled { opacity: 0.28; }
-.rhythm-menu-list .rhythm-mark { height: 48px; }
+.rhythm-menu-list .rhythm-mark { height: 38px; }
+.rhythm-option-name { font-size: 10px; line-height: 1; color: var(--muted); white-space: nowrap; }
+.rhythm-menu-list button.on .rhythm-option-name { color: var(--brass-2); }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
 .field span, .seg-label {
   color: var(--faint);
@@ -952,9 +1003,14 @@ h2 {
   border-radius: 12px;
   background: transparent;
   display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 2px;
   color: var(--ivory);
 }
+.bar .piece small { font-size: 10px; line-height: 1; color: var(--faint); }
+.bar .piece.is-now small { color: var(--brass-2); }
 .piece.is-now { background: rgba(196, 165, 116, 0.16); }
 .preset-block { display: flex; flex-direction: column; gap: 8px; }
 .preset-kicker {

@@ -25,6 +25,10 @@ export const CAGED: ChordShape[] = [
   { id: "D", label: "D 型", rootString: 2, rootDelta: 0, frets: [null, null, 0, 2, 3, 2] },
 ];
 
+export type FingerValue = number | null;
+
+export type Barre = { fret: number; from: number; to: number };
+
 export type LessonChord = {
   id: string;
   name: string;
@@ -32,6 +36,20 @@ export type LessonChord = {
   position: number;
   frets: FretValue[];
   pcs: number[];
+  fingers?: FingerValue[];
+  barre?: Barre;
+};
+
+const FINGERS: Record<string, FingerValue[]> = {
+  C: [null, 3, 2, 0, 1, 0],
+  A: [null, 0, 1, 2, 3, 0],
+  G: [2, 1, 0, 0, 0, 3],
+  E: [0, 2, 3, 1, 0, 0],
+  D: [null, null, 0, 1, 3, 2],
+  Am: [null, 0, 2, 3, 1, 0],
+  Em: [0, 2, 3, 0, 0, 0],
+  Dm: [null, null, 0, 2, 3, 1],
+  F: [1, 3, 4, 2, 1, 1],
 };
 
 const MINORS: { id: string; name: string; frets: FretValue[]; pcs: number[] }[] = [
@@ -63,12 +81,21 @@ export const LESSON_CHORDS: LessonChord[] = [
   ...(["C", "A", "G", "E", "D"] as const).map((id) => {
     const shape = shapeById(id);
     const placed = shapeAt(shape, 0);
-    return { id, name: placed.name, shape: id, position: 0, frets: placed.frets, pcs: placed.pcs };
+    return { id, name: placed.name, shape: id, position: 0, frets: placed.frets, pcs: placed.pcs, fingers: FINGERS[id] };
   }),
-  ...MINORS.map((chord) => ({ ...chord, shape: "fixed" as const, position: 0 })),
+  ...MINORS.map((chord) => ({ ...chord, shape: "fixed" as const, position: 0, fingers: FINGERS[chord.id] })),
   (() => {
     const placed = shapeAt(shapeById("E"), 1);
-    return { id: "F", name: "F", shape: "E" as const, position: 1, frets: placed.frets, pcs: placed.pcs };
+    return {
+      id: "F",
+      name: "F",
+      shape: "E" as const,
+      position: 1,
+      frets: placed.frets,
+      pcs: placed.pcs,
+      fingers: FINGERS.F,
+      barre: { fret: 1, from: 0, to: 5 },
+    };
   })(),
 ];
 

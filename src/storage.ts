@@ -10,6 +10,7 @@ export type MetroState = {
   cells: RhythmId[];
   volume: number;
   muted: boolean;
+  ramp: boolean;
 };
 
 export type FretMode = "view" | "name" | "ear" | "chord" | "boxes" | "changes" | "tech";
@@ -41,6 +42,7 @@ export function defaultState(): SavedState {
       cells: ["quarter", "quarter", "quarter", "quarter"],
       volume: 0.9,
       muted: false,
+      ramp: false,
     },
     score: blankScore(),
     fret: { mode: "view", root: 0, scale: "minPen", correct: {} },
@@ -108,6 +110,7 @@ export function sanitize(input: unknown): SavedState | null {
       cells: fitCells(cells, numerator, denominator),
       volume: clampFloat(raw.metro.volume, 0, 1, 0.9),
       muted: Boolean(raw.metro.muted),
+      ramp: Boolean(raw.metro.ramp),
     },
     score,
     fret: {

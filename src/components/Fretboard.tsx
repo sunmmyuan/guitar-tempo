@@ -205,7 +205,12 @@ export function Fretboard(props: {
   );
 }
 
-export function ChordCard(props: { name: string; frets: (number | null)[] }) {
+export function ChordCard(props: {
+  name: string;
+  frets: (number | null)[];
+  fingers?: (number | null)[];
+  barre?: { fret: number; from: number; to: number };
+}) {
   const sounded = props.frets.filter((fret): fret is number => fret != null && fret > 0);
   const start = sounded.length && Math.min(...sounded) > 1 ? Math.min(...sounded) : 1;
   const rows = 5;
@@ -243,10 +248,34 @@ export function ChordCard(props: { name: string; frets: (number | null)[] }) {
           {start + row}
         </text>
       ))}
+      {props.barre && (() => {
+        const row = props.barre!.fret - start;
+        if (row < 0 || row >= rows) return null;
+        const left = 22 + props.barre!.from * 22;
+        const right = 22 + props.barre!.to * 22;
+        const y = 66 + row * 28;
+        return (
+          <g>
+            <rect x={left - 7} y={y - 7} width={right - left + 14} height="14" rx="7" fill="#c4a574" />
+            <text x={left} y={y + 3.5} textAnchor="middle" fill="#24180f" fontSize="9" fontWeight="600">1</text>
+          </g>
+        );
+      })()}
       {props.frets.map((fret, string) => {
         if (fret == null || fret === 0 || fret < start || fret >= start + rows) return null;
+        if (props.barre && fret === props.barre.fret && string >= props.barre.from && string <= props.barre.to) return null;
         const row = fret - start;
-        return <circle key={string} cx={22 + string * 22} cy={66 + row * 28} r="7" fill="#c4a574" />;
+        const finger = props.fingers?.[string];
+        return (
+          <g key={string}>
+            <circle cx={22 + string * 22} cy={66 + row * 28} r="7" fill="#c4a574" />
+            {finger != null && finger > 0 && (
+              <text x={22 + string * 22} y={69 + row * 28} textAnchor="middle" fill="#24180f" fontSize="9" fontWeight="600">
+                {finger}
+              </text>
+            )}
+          </g>
+        );
       })}
       {["E", "A", "D", "G", "B", "e"].map((name, string) => (
         <text key={`s${name}${string}`} x={22 + string * 22} y="205" textAnchor="middle" fill="rgba(244,239,230,0.45)" fontSize="9">

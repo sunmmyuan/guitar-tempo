@@ -1,7 +1,6 @@
 import type { ClickEvent, ClickKind } from "../model/rhythm";
-import accentUrl from "../assets/clicks/mokugyo-accent.wav";
-import normalUrl from "../assets/clicks/mokugyo-normal.wav";
-import softUrl from "../assets/clicks/mokugyo-sub.wav";
+import accentUrl from "../assets/clicks/click-accent.wav";
+import normalUrl from "../assets/clicks/click-normal.wav";
 
 let context: AudioContext | null = null;
 let output: GainNode | null = null;
@@ -41,12 +40,13 @@ export function referenceBlocking(): boolean {
   return performance.now() < referenceUntil;
 }
 
-// Temple-block (木鱼) one-shots from Rhythm Metronome, CC0.
-// https://rhythm-metronome.com/sozai/
+// CC0 click samples from Freesound:
+// "Click Metronome atonal high" by lennartgreen (566888) and
+// "Metronome click" by edgyboi1 (490276). Trimmed and level-matched.
 const CLICKS: Record<ClickKind, { url: string; gain: number }> = {
-  accent: { url: accentUrl, gain: 1.05 },
-  normal: { url: normalUrl, gain: 1.2 },
-  soft: { url: softUrl, gain: 2.2 },
+  accent: { url: accentUrl, gain: 0.95 },
+  normal: { url: normalUrl, gain: 0.8 },
+  soft: { url: normalUrl, gain: 0.38 },
 };
 
 const clickBuffers = new Map<AudioContext, Partial<Record<ClickKind, AudioBuffer>>>();
