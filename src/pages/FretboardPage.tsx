@@ -4,13 +4,14 @@ import { playMidi, playPitchClasses, resumeAudio, type Player } from "../audio/e
 import { getAudio } from "../audio/engine";
 import { useWakeLock } from "../audio/wake";
 import { ChordCard, Fretboard, StringLane, type NeckDot } from "../components/Fretboard";
-import { naturalMinorDots, naturalShiftRange, pentatonicDots, shiftRange } from "../model/boxes";
+import { minorRootPc, naturalMinorDots, naturalShiftRange, pentatonicDots, shiftRange } from "../model/boxes";
 import { CAGED, LESSON_CHORDS, judgeChord, lessonById, maxPosition, pcNames, shapeAt, type ChordShape } from "../model/chords";
 import { buildBeatClicks } from "../model/rhythm";
 import {
   NOTE_NAMES,
   SCALES,
   STRING_LABELS,
+  lowestFret,
   midiAt,
   midiToName,
   pitchClass,
@@ -224,6 +225,8 @@ export function FretboardPage(props: {
   const moved = shapeAt(shape, position);
   const range = shiftRange(fret.root, majorBoxes);
   const minorRange = naturalShiftRange(fret.root);
+  const boxBase = lowestFret(0, minorRootPc(fret.root, majorBoxes)) + boxShift;
+  const shapeBase = lowestFret(0, fret.root) + shapeShift;
   const currentChange = running ? lessonById(picked[measure % picked.length]) : null;
   const liveJudgement = covered && ear.bins ? judgeChord(ear.bins, lesson.pcs) : null;
   const movableJudgement = ear.bins ? judgeChord(ear.bins, moved.pcs) : null;
@@ -256,12 +259,17 @@ export function FretboardPage(props: {
       {fret.mode === "view" && (
         <>
           <div className="fret-stage">
+            <NeckMeta
+              left={focus != null ? `${NOTE_NAMES[focus]} · 所有位置` : `${NOTE_NAMES[fret.root]} ${shapeOn ? "自然小调指型" : SCALES.find((item) => item.id === fret.scale)?.label ?? "音名"}`}
+              right={shapeOn ? "上 / 下移动" : `${viewFrom === 0 ? "0" : viewFrom}–${Math.min(24, viewFrom + 4)} 品`}
+            />
             {neck && (
               <Fretboard
                 dots={dots}
                 heard={heard}
                 from={neck.from}
                 to={neck.to}
+                scrollTo={shapeOn ? shapeBase : viewFrom}
                 onPick={!shapeOn ? (string, fretNumber) => {
                   const pitch = pitchClass(midiAt(string, fretNumber));
                   if (focus === pitch) lookAt(null);
@@ -272,6 +280,7 @@ export function FretboardPage(props: {
                 } : undefined}
               />
             )}
+            <NeckLegend target={focus != null} />
           </div>
           <div className="fret-dock">
             <div className="dock-row">
@@ -317,7 +326,12 @@ export function FretboardPage(props: {
       {fret.mode === "boxes" && (
         <>
           <div className="fret-stage">
-            {neck && <Fretboard dots={dots} heard={heard} from={neck.from} to={neck.to} />}
+            <NeckMeta
+              left={`${NOTE_NAMES[fret.root]} ${majorBoxes ? "大调" : "小调"}五声`}
+              right={`${boxBase} 品起 · 左右滑动`}
+            />
+            {neck && <Fretboard dots={dots} heard={heard} from={neck.from} to={neck.to} scrollTo={boxBase} />}
+            <NeckLegend />
           </div>
           <div className="fret-dock">
             <div className="dock-row">
@@ -351,7 +365,13 @@ export function FretboardPage(props: {
           <div className="fret-stage">
             <p className="ask-name">{nameQ ? midiToName(nameQ.midi) : "准备"}</p>
             <p className={nameQ?.done ? "ok" : "sub"} role="status">{nameQ?.done ? "对了。这一段里是这个音。" : `已通过 ${fret.correct.name ?? 0} 次`}</p>
-            {reveal && neck && <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />}
+            {reveal && neck && (
+              <>
+                <NeckMeta left={nameQ ? `${midiToName(nameQ.midi)} · 同一音高` : "同一音高"} right="这些位置都是它" />
+                <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />
+                <NeckLegend target />
+              </>
+            )}
           </div>
           <button className="play" onClick={() => { void resumeAudio(); setNameQ({ midi: randomGuitarMidi(), since: performance.now(), done: false }); }}>
             {nameQ ? "下一题" : "出题"}
@@ -364,7 +384,13 @@ export function FretboardPage(props: {
           <div className="fret-stage">
             <p className="ask-name">{!earQ ? "准备" : earQ.revealed || earQ.done ? midiToName(earQ.midi) : "？"}</p>
             <p className={earQ?.done ? "ok" : "sub"} role="status">{earQ?.done ? "对了。这一段里是同一个音。" : `已通过 ${fret.correct.ear ?? 0} 次`}</p>
-            {reveal && neck && <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />}
+            {reveal && neck && (
+              <>
+                <NeckMeta left={earQ ? `${midiToName(earQ.midi)} · 同一音高` : "同一音高"} right="这些位置都是它" />
+                <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />
+                <NeckLegend target />
+              </>
+            )}
             <div className="text-row">
               <button disabled={!earQ} onClick={() => earQ && playMidi(earQ.midi)}>再听一次</button>
               <button disabled={!earQ} onClick={() => earQ && setEarQ({ ...earQ, revealed: true })}>看音名</button>
@@ -496,6 +522,31 @@ export function FretboardPage(props: {
 
       {ear.status !== "on" && <MicLine ear={ear} />}
     </section>
+  );
+}
+
+function NeckMeta(props: { left: string; right: string }) {
+  return (
+    <div className="neck-meta">
+      <strong>{props.left}</strong>
+      <span>{props.right}</span>
+    </div>
+  );
+}
+
+function NeckLegend(props: { target?: boolean }) {
+  return (
+    <div className="neck-legend">
+      {props.target ? (
+        <span><i className="swatch swatch-target" />目标音</span>
+      ) : (
+        <>
+          <span><i className="swatch swatch-root" />根音</span>
+          <span><i className="swatch swatch-scale" />音阶内</span>
+        </>
+      )}
+      <span><i className="swatch swatch-heard" />你弹到的</span>
+    </div>
   );
 }
 
