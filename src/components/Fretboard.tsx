@@ -1,5 +1,5 @@
 const TOP = 18;
-const LEFT = 26;
+const LEFT = 44;
 const GAP_Y = 24;
 const GAP_X = 32;
 const STRINGS = [0, 1, 2, 3, 4, 5];
@@ -34,18 +34,39 @@ export function Fretboard(props: {
   return (
     <div className="neck-wrap">
       <svg className="neck" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="吉他指板">
-        <rect x={LEFT} y={TOP - 8} width={span * GAP_X} height={5 * GAP_Y + 16} rx="8" fill="#4a3024" />
+        <defs>
+          <linearGradient id="qw-rosewood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#3b271c" />
+            <stop offset="0.45" stopColor="#4d3325" />
+            <stop offset="1" stopColor="#36221a" />
+          </linearGradient>
+          <linearGradient id="qw-wire" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#b7b0a2" />
+            <stop offset="0.5" stopColor="#f2ecdf" />
+            <stop offset="1" stopColor="#b7b0a2" />
+          </linearGradient>
+          <linearGradient id="qw-string" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#f7f0e0" />
+            <stop offset="0.5" stopColor="#d6cdba" />
+            <stop offset="1" stopColor="#b9b09d" />
+          </linearGradient>
+          <radialGradient id="qw-inlay" cx="0.4" cy="0.35" r="0.7">
+            <stop offset="0" stopColor="#fffaf0" />
+            <stop offset="1" stopColor="#d8cdb9" />
+          </radialGradient>
+        </defs>
+        <rect x={LEFT} y={TOP - 8} width={span * GAP_X} height={5 * GAP_Y + 16} rx="8" fill="url(#qw-rosewood)" stroke="rgba(0,0,0,0.35)" />
         {from <= 0 && <rect x={LEFT - 3} y={TOP - 8} width="6" height={5 * GAP_Y + 16} rx="2" fill="#f3ecdf" />}
         {Array.from({ length: span + 1 }, (_, index) => {
           const fret = firstWire + index;
           const x = LEFT + index * GAP_X;
-          return <line key={fret} x1={x} x2={x} y1={TOP - 6} y2={TOP + 5 * GAP_Y + 6} stroke="#d9d3c8" strokeWidth={fret % 12 === 0 ? 2.4 : 1.2} />;
+          return <line key={fret} x1={x} x2={x} y1={TOP - 6} y2={TOP + 5 * GAP_Y + 6} stroke="url(#qw-wire)" strokeWidth={fret % 12 === 0 ? 2.4 : 1.2} />;
         })}
         {STRINGS.map((string) => (
-          <line key={string} x1={LEFT} x2={LEFT + span * GAP_X} y1={stringY(string)} y2={stringY(string)} stroke="#eadfce" strokeWidth={2.2 - string * 0.22} strokeLinecap="round" />
+          <line key={string} x1={LEFT} x2={LEFT + span * GAP_X} y1={stringY(string)} y2={stringY(string)} stroke="url(#qw-string)" strokeWidth={2.2 - string * 0.22} strokeLinecap="round" />
         ))}
         {Array.from({ length: to - from + 1 }, (_, index) => from + index).map((fret) => (
-          MARKS.has(fret) ? <circle key={fret} cx={dotX(fret)} cy={(stringY(2) + stringY(3)) / 2} r="3.2" fill="#f4efe6" opacity="0.28" /> : null
+          MARKS.has(fret) ? <circle key={fret} cx={dotX(fret)} cy={(stringY(2) + stringY(3)) / 2} r="3.4" fill="url(#qw-inlay)" opacity="0.5" /> : null
         ))}
         {STRING_NAMES.map((label, index) => (
           <text key={label + index} x="4" y={stringY(index) + 4} fill="#f4efe6" fontSize="11">{label}</text>
@@ -94,6 +115,13 @@ export function ChordCard(props: { name: string; frets: (number | null)[] }) {
   const rows = 5;
   return (
     <svg className="diagram" viewBox="0 0 160 210" role="img" aria-label={`${props.name} 和弦`}>
+      <defs>
+        <linearGradient id="qw-chord-board" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3b271c" />
+          <stop offset="0.5" stopColor="#4d3325" />
+          <stop offset="1" stopColor="#36221a" />
+        </linearGradient>
+      </defs>
       <text x="80" y="18" textAnchor="middle" fill="#f4efe6" fontSize="16">
         {props.name}
         {start > 1 ? `  ${start}品` : ""}
@@ -106,7 +134,7 @@ export function ChordCard(props: { name: string; frets: (number | null)[] }) {
           </text>
         );
       })}
-      <rect x="18" y="52" width="132" height="140" rx="6" fill="#4a3024" />
+      <rect x="18" y="52" width="132" height="140" rx="6" fill="url(#qw-chord-board)" stroke="rgba(0,0,0,0.35)" />
       {start === 1 && <rect x="18" y="52" width="132" height="6" fill="#f3ecdf" />}
       {Array.from({ length: rows + 1 }, (_, index) => (
         <line key={index} x1="18" x2="150" y1={52 + index * 28} y2={52 + index * 28} stroke="#d9d3c8" strokeWidth="1.2" />

@@ -4,11 +4,31 @@ import normalUrl from "../assets/clicks/mokugyo-normal.wav";
 import softUrl from "../assets/clicks/mokugyo-sub.wav";
 
 let context: AudioContext | null = null;
+let output: GainNode | null = null;
 let referenceUntil = 0;
+let volume = 0.9;
+let muted = false;
 
 export function getAudio(): AudioContext {
-  if (!context) context = new AudioContext();
+  if (!context) {
+    context = new AudioContext();
+    output = context.createGain();
+    output.gain.value = muted ? 0 : volume;
+    output.connect(context.destination);
+  }
   return context;
+}
+
+/** Volume 0–1 for all app sound (metronome clicks and reference tones). */
+export function setOutput(nextVolume: number, nextMuted: boolean) {
+  volume = Math.min(1, Math.max(0, nextVolume));
+  muted = nextMuted;
+  if (output && context) output.gain.setValueAtTime(muted ? 0 : volume, context.currentTime);
+}
+
+function outputNode(audio: AudioContext): AudioNode {
+  getAudio();
+  return output ?? audio.destination;
 }
 
 export async function resumeAudio(): Promise<AudioContext> {
@@ -55,22 +75,24 @@ function readyClicks(audio: AudioContext): Promise<void> {
   return load;
 }
 
-function scheduleClick(audio: AudioContext, when: number, kind: ClickKind) {
+function scheduleClick(audio: AudioContext, when: number, kind: ClickKind): AudioBufferSourceNode | null {
   const buffer = clickBuffers.get(audio)?.[kind];
-  if (!buffer) return;
+  if (!buffer) return null;
   const source = audio.createBufferSource();
   const gain = audio.createGain();
   source.buffer = buffer;
   gain.gain.setValueAtTime(CLICKS[kind].gain, when);
-  source.connect(gain).connect(audio.destination);
+  source.connect(gain).connect(outputNode(audio));
   source.start(when);
+  return source;
 }
 
 export type Player = {
   playing: boolean;
   measureSec: number;
-  startAt: number;
-  start: (events: ClickEvent[], measureSec: number) => void;
+  /** Audio-clock time when the first musical measure begins (count-in comes before it). */
+  musicStart: number;
+  start: (events: ClickEvent[], measureSec: number, countIn?: ClickEvent[], countInSec?: number) => void;
   stop: () => void;
   playhead: () => number | null;
 };
@@ -79,9 +101,12 @@ export function createPlayer(): Player {
   let playing = false;
   let timer = 0;
   let startAt = 0;
+  let musicStart = 0;
   let measureSec = 1;
   let events: ClickEvent[] = [];
+  let intro: ClickEvent[] = [];
   let nextLoop = 0;
+  const live = new Set<AudioBufferSourceNode>();
 
   const player: Player = {
     get playing() {
@@ -90,26 +115,44 @@ export function createPlayer(): Player {
     get measureSec() {
       return measureSec;
     },
-    get startAt() {
-      return startAt;
+    get musicStart() {
+      return musicStart;
     },
-    start(nextEvents, nextMeasure) {
+    start(nextEvents, nextMeasure, countIn = [], countInSec = nextMeasure) {
       const audio = getAudio();
       player.stop();
       playing = true;
       events = nextEvents;
+      intro = countIn;
       measureSec = Math.max(0.05, nextMeasure);
       startAt = audio.currentTime + 0.08;
+      musicStart = startAt + (intro.length ? Math.max(0.05, countInSec) : 0);
       nextLoop = 0;
+      let introDone = intro.length === 0;
       const pump = () => {
         if (!playing || !context) return;
         const now = context.currentTime;
         const horizon = now + 0.35;
-        while (startAt + nextLoop * measureSec < horizon && nextLoop < 100000) {
-          const loopStart = startAt + nextLoop * measureSec;
+        if (!introDone) {
+          introDone = true;
+          for (const event of intro) {
+            const when = startAt + event.offset;
+            if (when < now) continue;
+            const source = scheduleClick(context, when, event.kind);
+            if (!source) continue;
+            live.add(source);
+            source.onended = () => live.delete(source);
+          }
+        }
+        while (musicStart + nextLoop * measureSec < horizon && nextLoop < 100000) {
+          const loopStart = musicStart + nextLoop * measureSec;
           for (const event of events) {
             const when = loopStart + event.offset;
-            if (when >= now) scheduleClick(context, when, event.kind);
+            if (when < now) continue;
+            const source = scheduleClick(context, when, event.kind);
+            if (!source) continue;
+            live.add(source);
+            source.onended = () => live.delete(source);
           }
           nextLoop += 1;
         }
@@ -117,18 +160,31 @@ export function createPlayer(): Player {
       };
       void readyClicks(audio).then(() => {
         if (!playing || context !== audio) return;
-        if (audio.currentTime > startAt) startAt = audio.currentTime + 0.05;
+        if (audio.currentTime > startAt) {
+          const shift = audio.currentTime + 0.05 - startAt;
+          startAt += shift;
+          musicStart += shift;
+        }
         pump();
       });
     },
     stop() {
       playing = false;
       window.clearTimeout(timer);
+      for (const source of live) {
+        source.onended = null;
+        try {
+          source.stop();
+        } catch {
+          // already stopped
+        }
+      }
+      live.clear();
     },
     playhead() {
       if (!playing || !context) return null;
-      const elapsed = context.currentTime - startAt;
-      if (elapsed < 0) return 0;
+      const elapsed = context.currentTime - musicStart;
+      if (elapsed < 0) return null;
       return elapsed % measureSec;
     },
   };
@@ -140,18 +196,18 @@ export function playMidi(midi: number, delay = 0, seconds = 0.85) {
   const when = audio.currentTime + 0.02 + delay;
   referenceUntil = Math.max(referenceUntil, performance.now() + (delay + seconds) * 1000 + 180);
   const frequency = 440 * 2 ** ((midi - 69) / 12);
-  const master = audio.createGain();
-  master.gain.setValueAtTime(0.0001, when);
-  master.gain.exponentialRampToValueAtTime(0.2, when + 0.03);
-  master.gain.exponentialRampToValueAtTime(0.0001, when + seconds);
-  master.connect(audio.destination);
+  const voice = audio.createGain();
+  voice.gain.setValueAtTime(0.0001, when);
+  voice.gain.exponentialRampToValueAtTime(0.2, when + 0.03);
+  voice.gain.exponentialRampToValueAtTime(0.0001, when + seconds);
+  voice.connect(outputNode(audio));
   [1, 2, 3, 4].forEach((harmonic, index) => {
     const osc = audio.createOscillator();
     const gain = audio.createGain();
     osc.type = "sine";
     osc.frequency.value = frequency * harmonic;
     gain.gain.value = [0.62, 0.2, 0.09, 0.04][index] ?? 0.04;
-    osc.connect(gain).connect(master);
+    osc.connect(gain).connect(voice);
     osc.start(when);
     osc.stop(when + seconds + 0.02);
   });

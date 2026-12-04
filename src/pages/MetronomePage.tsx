@@ -17,6 +17,7 @@ import {
 import { useWakeLock } from "../audio/wake";
 import { RhythmMark } from "../components/RhythmMark";
 import { RhythmMenu } from "../components/RhythmMenu";
+import { Toast } from "../components/Toast";
 import type { MetroState } from "../storage";
 
 const NEXT: Record<Accent, Accent> = { accent: "normal", normal: "mute", mute: "accent" };
@@ -34,6 +35,7 @@ export function MetronomePage(props: {
   const [draft, setDraft] = useState(String(metro.bpm));
   const [chosen, setChosen] = useState<RhythmId>("quarter");
   const [selected, setSelected] = useState<number | null>(null);
+  const [undo, setUndo] = useState<{ cells: RhythmId[]; text: string } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [, frame] = useState(0);
   useWakeLock(playing);
@@ -76,16 +78,18 @@ export function MetronomePage(props: {
     return { id, lit };
   });
 
-  function commitBpm(value: string) {
+  function readBpm(value: string): number {
     const number = Math.round(Number(value));
-    if (!Number.isFinite(number)) {
-      setDraft(String(metro.bpm));
-      return;
-    }
-    const bpm = Math.min(300, Math.max(30, number));
+    if (!Number.isFinite(number)) return metro.bpm;
+    return Math.min(300, Math.max(30, number));
+  }
+
+  function commitBpm(value: string): number {
+    const bpm = readBpm(value);
     setDraft(String(bpm));
     props.onBpm(bpm);
     if (playing) start(bpm);
+    return bpm;
   }
 
   function start(bpm = metro.bpm) {
@@ -137,6 +141,7 @@ export function MetronomePage(props: {
         ))}
         {left > 0 && <div className="bar-gap" style={{ flexGrow: left }} aria-label={`还剩 ${formatQuarters(left)} 个四分音符`} />}
       </div>
+      {!metro.cells.length && <p className="bar-empty">先从下面的节奏型里挑一个，放进这一小节。</p>}
       <div className="under">
         <div className="pair">
           <div className="meter">
@@ -175,7 +180,10 @@ export function MetronomePage(props: {
             disabled={!fillBar(chosen, metro.numerator, metro.denominator)}
             onClick={() => {
               const filled = fillBar(chosen, metro.numerator, metro.denominator);
-              if (filled) onChange({ ...metro, cells: filled });
+              if (filled) {
+                setUndo({ cells: metro.cells, text: "已铺满" });
+                onChange({ ...metro, cells: filled });
+              }
               setSelected(null);
               stop();
             }}
@@ -186,6 +194,7 @@ export function MetronomePage(props: {
             disabled={selected == null}
             onClick={() => {
               if (selected == null) return;
+              setUndo({ cells: metro.cells, text: "已删除这一段" });
               onChange({ ...metro, cells: metro.cells.filter((_, index) => index !== selected) });
               setSelected(null);
               stop();
@@ -193,7 +202,7 @@ export function MetronomePage(props: {
           >
             删除
           </button>
-          <button onClick={() => { onChange({ ...metro, cells: [] }); setSelected(null); stop(); }}>清空</button>
+          <button onClick={() => { setUndo({ cells: metro.cells, text: "已清空这一小节" }); onChange({ ...metro, cells: [] }); setSelected(null); stop(); }}>清空</button>
           <span className="remain">余 {formatQuarters(left)}</span>
         </div>
       </div>
@@ -217,14 +226,46 @@ export function MetronomePage(props: {
           className="play"
           disabled={!metro.cells.length}
           onClick={() => {
-            if (playing) stop();
-            else void resumeAudio().then(() => start());
+            if (playing) {
+              stop();
+              return;
+            }
+            const bpm = commitBpm(draft);
+            void resumeAudio().then(() => start(bpm));
           }}
         >
           {playing ? "停止" : "播放"}
         </button>
+        <div className="volume">
+          <button
+            className={metro.muted ? "toggle on" : "toggle"}
+            onClick={() => onChange({ ...metro, muted: !metro.muted })}
+          >
+            {metro.muted ? "已静音" : "有声音"}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(metro.volume * 100)}
+            aria-label="节拍音量"
+            onChange={(event) => onChange({ ...metro, volume: Number(event.target.value) / 100, muted: false })}
+          />
+          <span className="vol-num">{Math.round(metro.volume * 100)}</span>
+        </div>
       </div>
       </div>
+      {undo && (
+        <Toast
+          message={undo.text}
+          onUndo={() => {
+            onChange({ ...metro, cells: undo.cells });
+            setUndo(null);
+          }}
+          onClose={() => setUndo(null)}
+        />
+      )}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { createPlayer, type Player } from "./audio/engine";
+import { createPlayer, setOutput, type Player } from "./audio/engine";
 import { useEar } from "./audio/useEar";
 import { Shell, type TabId } from "./components/Shell";
 import { FretboardPage } from "./pages/FretboardPage";
@@ -23,6 +23,10 @@ export function App() {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  useEffect(() => {
+    setOutput(state.metro.volume, state.metro.muted);
+  }, [state.metro.volume, state.metro.muted]);
 
   useEffect(() => {
     player.current?.stop();

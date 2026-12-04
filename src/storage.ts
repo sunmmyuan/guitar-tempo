@@ -8,6 +8,8 @@ export type MetroState = {
   denominator: number;
   accents: Accent[];
   cells: RhythmId[];
+  volume: number;
+  muted: boolean;
 };
 
 export type FretMode = "view" | "name" | "ear" | "chord" | "boxes" | "changes" | "tech";
@@ -37,6 +39,8 @@ export function defaultState(): SavedState {
       denominator: 4,
       accents: ["accent", "normal", "normal", "normal"],
       cells: ["quarter", "quarter", "quarter", "quarter"],
+      volume: 0.9,
+      muted: false,
     },
     score: blankScore(),
     fret: { mode: "view", root: 0, scale: "minPen", correct: {} },
@@ -70,25 +74,29 @@ export function sanitize(input: unknown): SavedState | null {
   const score: ScoreState = {
     numerator: scoreNumerator,
     denominator: scoreDenominator,
-    lines: lines.map((line) => ({
-      measures: Array.from({ length: MEASURES_PER_LINE }, (_, index) => {
-        const measure = line?.measures?.[index];
-        const source = Array.isArray(measure?.cells) ? measure.cells : [];
-        const cells = source.flatMap((cell) => {
-          if (!cell || typeof cell.rhythm !== "string" || !isRhythmId(cell.rhythm)) return [];
-          const notes = Array.isArray(cell.notes)
-            ? cell.notes.map((note) => ({
-                string: clampInt(note?.string, 0, 5),
-                fret: note?.fret == null ? null : clampInt(note.fret, 0, 24),
-                mute: Boolean(note?.mute),
-                techs: readTechs(note?.techs),
-              }))
-            : [];
-          return [{ rhythm: cell.rhythm, notes }];
-        });
-        return { cells: fitScoreCells(cells, scoreNumerator, scoreDenominator) };
-      }),
-    })),
+    lines: lines.map((line) => {
+      // Keep saved lines that already hold more measures than the current default.
+      const count = Math.max(MEASURES_PER_LINE, Array.isArray(line?.measures) ? line.measures.length : 0);
+      return {
+        measures: Array.from({ length: count }, (_, index) => {
+          const measure = line?.measures?.[index];
+          const source = Array.isArray(measure?.cells) ? measure.cells : [];
+          const cells = source.flatMap((cell) => {
+            if (!cell || typeof cell.rhythm !== "string" || !isRhythmId(cell.rhythm)) return [];
+            const notes = Array.isArray(cell.notes)
+              ? cell.notes.map((note) => ({
+                  string: clampInt(note?.string, 0, 5),
+                  fret: note?.fret == null ? null : clampInt(note.fret, 0, 24),
+                  mute: Boolean(note?.mute),
+                  techs: readTechs(note?.techs),
+                }))
+              : [];
+            return [{ rhythm: cell.rhythm, notes }];
+          });
+          return { cells: fitScoreCells(cells, scoreNumerator, scoreDenominator) };
+        }),
+      };
+    }),
   };
   return {
     version: 1,
@@ -98,6 +106,8 @@ export function sanitize(input: unknown): SavedState | null {
       denominator,
       accents: resizeAccents(accents, numerator),
       cells: fitCells(cells, numerator, denominator),
+      volume: clampFloat(raw.metro.volume, 0, 1, 0.9),
+      muted: Boolean(raw.metro.muted),
     },
     score,
     fret: {
@@ -127,6 +137,12 @@ function clampInt(value: unknown, min: number, max: number): number {
   return Math.min(max, Math.max(min, number));
 }
 
+function clampFloat(value: unknown, min: number, max: number, fallback: number): number {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, number));
+}
+
 export function loadState(): SavedState {
   try {
     const parsed = sanitize(JSON.parse(localStorage.getItem(KEY) ?? ""));
@@ -137,5 +153,9 @@ export function loadState(): SavedState {
 }
 
 export function saveState(state: SavedState) {
-  localStorage.setItem(KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    // Private mode or full storage: keep the session working without saving.
+  }
 }

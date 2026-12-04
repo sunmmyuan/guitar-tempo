@@ -4,9 +4,11 @@ import { resumeAudio } from "../audio/engine";
 import { useWakeLock } from "../audio/wake";
 import { RhythmMark } from "../components/RhythmMark";
 import { RhythmMenu } from "../components/RhythmMenu";
+import { Toast } from "../components/Toast";
 import { Wheel } from "../components/Wheel";
 import {
   RHYTHMS,
+  buildBeatClicks,
   buildCustomClicks,
   canAppend,
   formatQuarters,
@@ -95,6 +97,7 @@ export function ScorePage(props: {
   const [draft, setDraft] = useState(String(metro.bpm));
   const [edit, setEdit] = useState<Spot>({ line: 0, measure: 0 });
   const [focus, setFocus] = useState<Focus | null>(null);
+  const [undo, setUndo] = useState<{ score: ScoreState; text: string } | null>(null);
   const [rhythm, setRhythm] = useState<RhythmId>("quarter");
   const [playing, setPlaying] = useState(false);
   const [, frame] = useState(0);
@@ -132,16 +135,18 @@ export function ScorePage(props: {
     setPlaying(false);
   }
 
-  function commitBpm(value: string) {
+  function readBpm(value: string): number {
     const number = Math.round(Number(value));
-    if (!Number.isFinite(number)) {
-      setDraft(String(metro.bpm));
-      return;
-    }
-    const bpm = Math.min(300, Math.max(30, number));
+    if (!Number.isFinite(number)) return metro.bpm;
+    return Math.min(300, Math.max(30, number));
+  }
+
+  function commitBpm(value: string): number {
+    const bpm = readBpm(value);
     setDraft(String(bpm));
     props.onBpm(bpm);
     if (playing) start(bpm);
+    return bpm;
   }
 
   function start(bpm = metro.bpm) {
@@ -149,7 +154,8 @@ export function ScorePage(props: {
     if (!line) return;
     const built = buildLineClicks(line, bpm, score.numerator, score.denominator, metro.accents);
     if (!built.events.length) return;
-    player.start(built.events, built.measureSec);
+    const count = buildBeatClicks(bpm, score.numerator, score.denominator, metro.accents);
+    player.start(built.events, built.measureSec, count.events, count.measureSec);
     setPlaying(true);
   }
 
@@ -165,6 +171,7 @@ export function ScorePage(props: {
   const sounding = focused ? rhythmById(focused.rhythm).onsets.filter((onset) => !onset.rest).length : 0;
   const notes = focused ? pad(focused, sounding) : [];
   const playable = score.lines[edit.line]?.measures.some((item) => item.cells.length) ?? false;
+  const blank = score.lines.every((item) => item.measures.every((measure) => measure.cells.length === 0));
   const now = playing ? playheadSpot(score.lines[edit.line], player.playhead(), metro.bpm, score.numerator, score.denominator) : null;
 
   return (
@@ -174,17 +181,33 @@ export function ScorePage(props: {
         <article className="line" key={lineIndex}>
           <div className="line-head">
             <span>{score.lines.length > 1 && lineIndex === edit.line ? `${lineIndex + 1} · 正在改` : lineIndex + 1}</span>
-            <button
-              disabled={score.lines.length === 1}
-              onClick={() => {
-                stop();
-                update((current) => ({ ...current, lines: current.lines.filter((_, index) => index !== lineIndex) }));
-                setEdit({ line: 0, measure: 0 });
-                setFocus(null);
-              }}
-            >
-              删行
-            </button>
+            <div className="line-tools">
+              <button
+                onClick={() => {
+                  stop();
+                  setUndo({ score, text: "已复制这一行" });
+                  update((current) => {
+                    const lines = [...current.lines];
+                    lines.splice(lineIndex + 1, 0, cloneLine(current.lines[lineIndex]));
+                    return { ...current, lines };
+                  });
+                }}
+              >
+                复制
+              </button>
+              <button
+                disabled={score.lines.length === 1}
+                onClick={() => {
+                  stop();
+                  setUndo({ score, text: "已删除这一行" });
+                  update((current) => ({ ...current, lines: current.lines.filter((_, index) => index !== lineIndex) }));
+                  setEdit({ line: 0, measure: 0 });
+                  setFocus(null);
+                }}
+              >
+                删行
+              </button>
+            </div>
           </div>
           <LineArt
             score={score}
@@ -196,6 +219,7 @@ export function ScorePage(props: {
         </article>
       ))}
       </div>
+      {blank && <p className="hint">点谱面选一个位置，再从下方节奏型里挑一个，开始写第一行。</p>}
       <div className="text-row">
         <button onClick={() => update((current) => ({ ...current, lines: [...current.lines, blankLine()] }))}>加一行</button>
       </div>
@@ -215,6 +239,7 @@ export function ScorePage(props: {
               onClick={() => {
                 if (!focus) return;
                 stop();
+                setUndo({ score, text: "已删除这个音" });
                 update((current) => ({
                   ...current,
                   lines: current.lines.map((item, lineIndex) => lineIndex === focus.line ? {
@@ -227,6 +252,25 @@ export function ScorePage(props: {
               }}
             >
               删除
+            </button>
+            <button
+              disabled={!measure || edit.measure >= line.measures.length - 1}
+              onClick={() => {
+                if (!measure) return;
+                stop();
+                setUndo({ score, text: "已复制到下一小节" });
+                update((current) => ({
+                  ...current,
+                  lines: current.lines.map((item, li) => li === edit.line ? {
+                    measures: item.measures.map((entry, mi) => mi === edit.measure + 1 ? {
+                      cells: cloneCells(item.measures[edit.measure].cells),
+                    } : entry),
+                  } : item),
+                }));
+                setFocus(null);
+              }}
+            >
+              复制小节
             </button>
           </div>
           <RhythmMenu
@@ -337,13 +381,46 @@ export function ScorePage(props: {
             />
             <button className="step" onClick={() => commitBpm(String(metro.bpm + 1))} aria-label="快 1">+</button>
           </div>
-          <button className="play" disabled={!playable} onClick={() => { if (playing) stop(); else void resumeAudio().then(() => start()); }}>
+          <button
+            className="play"
+            disabled={!playable}
+            onClick={() => {
+              if (playing) {
+                stop();
+                return;
+              }
+              const bpm = commitBpm(draft);
+              void resumeAudio().then(() => start(bpm));
+            }}
+          >
             {playing ? "停止" : "播放"}
           </button>
         </div>
       </div>
+      {undo && (
+        <Toast
+          message={undo.text}
+          onUndo={() => {
+            stop();
+            onChange(undo.score);
+            setUndo(null);
+          }}
+          onClose={() => setUndo(null)}
+        />
+      )}
     </section>
   );
+}
+
+function cloneCells(cells: ScoreCell[]): ScoreCell[] {
+  return cells.map((cell) => ({
+    rhythm: cell.rhythm,
+    notes: cell.notes.map((note) => ({ ...note, techs: [...note.techs] })),
+  }));
+}
+
+function cloneLine(line: ScoreLine): ScoreLine {
+  return { measures: line.measures.map((measure) => ({ cells: cloneCells(measure.cells) })) };
 }
 
 function playheadSpot(line: ScoreLine | undefined, head: number | null, bpm: number, numerator: number, denominator: number): Now | null {

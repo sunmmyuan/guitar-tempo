@@ -22,8 +22,8 @@ import { measureSixteenths, restTokens, rhythmById, type Onset } from "../model/
 import type { NoteTech, ScoreLine, ScoreMeasure, ScoreNote } from "../model/score";
 import { accidentalOf, midiAt, midiToVexKey } from "../model/theory";
 
-const INK = "#f3ecdf";
-const PAPER = "#14110e";
+export const SCORE_INK = "#2b2118";
+export const SCORE_PAPER = "#f7f1e8";
 const STAVE_Y = 18;
 const TAB_Y = 108;
 const LINE_HEIGHT = 196;
@@ -272,8 +272,8 @@ export function renderLine(
   line: ScoreLine,
   numerator: number,
   denominator: number,
-  ink = INK,
-  paper = PAPER,
+  ink = SCORE_INK,
+  paper = SCORE_PAPER,
 ) {
   const widths = line.measures.map((measure, index) => {
     const count = Math.max(1, measure.cells.reduce((sum, cell) => sum + rhythmById(cell.rhythm).onsets.length, 0));

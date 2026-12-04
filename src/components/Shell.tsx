@@ -4,6 +4,32 @@ import type { EarStatus } from "../audio/useEar";
 
 export type TabId = "metro" | "score" | "fret";
 
+function TabIcon(props: { id: TabId }) {
+  if (props.id === "metro") {
+    return (
+      <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 3h6l4 17H5L9 3Z" />
+        <path d="M12 8v8" />
+        <circle cx="12" cy="16" r="1.3" />
+        <path d="M4 21h16" />
+      </svg>
+    );
+  }
+  if (props.id === "score") {
+    return (
+      <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="9" cy="17" r="2.6" />
+        <path d="M11.6 17V5l6.4 2.4" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 7h18M3 11h18M3 15h18M3 19h18M7 5v16M12 5v16M17 5v16" />
+    </svg>
+  );
+}
+
 function heardText(status: EarStatus, live: HzNote | null): string {
   if (status === "denied") return "麦克风被拒绝";
   if (status === "error") return "麦克风打不开";
@@ -34,6 +60,7 @@ export function Shell(props: {
         <header className="top">
           <h1 className="brand">琴房</h1>
           <div className="hear" aria-live="polite">
+            <span className="hear-dot" data-status={props.status} data-live={Boolean(props.live?.inTune)} aria-hidden="true" />
             {props.status === "on" && props.live?.inTune ? <strong>{heardText(props.status, props.live)}</strong> : heardText(props.status, props.live)}
           </div>
           {props.save && (
@@ -53,8 +80,9 @@ export function Shell(props: {
         <main>{props.children}</main>
         <nav className="nav">
           {(["metro", "score", "fret"] as const).map((id) => (
-            <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)}>
-              {id === "metro" ? "节拍" : id === "score" ? "乐谱" : "指板"}
+            <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)} aria-current={props.tab === id ? "page" : undefined}>
+              <TabIcon id={id} />
+              <span>{id === "metro" ? "节拍" : id === "score" ? "乐谱" : "指板"}</span>
             </button>
           ))}
         </nav>

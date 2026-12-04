@@ -120,7 +120,7 @@ export function FretboardPage(props: {
       return;
     }
     const built = buildBeatClicks(props.metro.bpm, props.metro.numerator, props.metro.denominator, props.metro.accents);
-    props.player.start(built.events, built.measureSec);
+    props.player.start(built.events, built.measureSec, built.events, built.measureSec);
     measureRef.current = 0;
     matched.current = false;
     setMeasure(0);
@@ -128,14 +128,14 @@ export function FretboardPage(props: {
     let frame = 0;
     const tick = () => {
       const audio = getAudio();
-      const next = Math.max(0, Math.floor((audio.currentTime - props.player.startAt) / props.player.measureSec));
+      const next = Math.max(0, Math.floor((audio.currentTime - props.player.musicStart) / props.player.measureSec));
       const slot = picked[measureRef.current % picked.length];
       const expected = lessonById(slot).pcs;
       if (binsRef.current && judgeChord(binsRef.current, expected).ok) matched.current = true;
       if (next !== measureRef.current) {
         const judgement = judgeChord(binsRef.current ?? [], expected);
         const mark = matched.current || judgement.ok ? "对" : binsRef.current ? "再试" : "没听到";
-        setMarks((list) => [...list, mark]);
+        setMarks((list) => [...list, mark].slice(-16));
         matched.current = false;
         measureRef.current = next;
         setMeasure(next);
@@ -350,7 +350,7 @@ export function FretboardPage(props: {
         <>
           <div className="fret-stage">
             <p className="ask-name">{nameQ ? midiToName(nameQ.midi) : "准备"}</p>
-            <p className={nameQ?.done ? "ok" : "sub"}>{nameQ?.done ? "对了。这一段里是这个音。" : `已通过 ${fret.correct.name ?? 0} 次`}</p>
+            <p className={nameQ?.done ? "ok" : "sub"} role="status">{nameQ?.done ? "对了。这一段里是这个音。" : `已通过 ${fret.correct.name ?? 0} 次`}</p>
             {reveal && neck && <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />}
           </div>
           <button className="play" onClick={() => { void resumeAudio(); setNameQ({ midi: randomGuitarMidi(), since: performance.now(), done: false }); }}>
@@ -363,7 +363,7 @@ export function FretboardPage(props: {
         <>
           <div className="fret-stage">
             <p className="ask-name">{!earQ ? "准备" : earQ.revealed || earQ.done ? midiToName(earQ.midi) : "？"}</p>
-            <p className={earQ?.done ? "ok" : "sub"}>{earQ?.done ? "对了。这一段里是同一个音。" : `已通过 ${fret.correct.ear ?? 0} 次`}</p>
+            <p className={earQ?.done ? "ok" : "sub"} role="status">{earQ?.done ? "对了。这一段里是同一个音。" : `已通过 ${fret.correct.ear ?? 0} 次`}</p>
             {reveal && neck && <Fretboard dots={shown} heard={heard} from={neck.from} to={neck.to} />}
             <div className="text-row">
               <button disabled={!earQ} onClick={() => earQ && playMidi(earQ.midi)}>再听一次</button>
@@ -429,8 +429,8 @@ export function FretboardPage(props: {
                 <button className={covered ? "toggle on" : "toggle"} onClick={() => setCovered((value) => !value)}>{covered ? "显示" : "盖住"}</button>
               )}
             </div>
-            {place === "lesson" && liveJudgement && <p className={liveJudgement.ok ? "ok" : "sub"}>{liveJudgement.ok ? "和弦对了" : describeJudge(liveJudgement)}</p>}
-            {place === "shape" && movableJudgement && <p className={movableJudgement.ok ? "ok" : "sub"}>{movableJudgement.ok ? "这个把位弹对了" : describeJudge(movableJudgement)}</p>}
+            {place === "lesson" && liveJudgement && <p className={liveJudgement.ok ? "ok" : "sub"} role="status">{liveJudgement.ok ? "和弦对了" : describeJudge(liveJudgement)}</p>}
+            {place === "shape" && movableJudgement && <p className={movableJudgement.ok ? "ok" : "sub"} role="status">{movableJudgement.ok ? "这个把位弹对了" : describeJudge(movableJudgement)}</p>}
           </div>
         </>
       )}
@@ -440,7 +440,7 @@ export function FretboardPage(props: {
           <div className="fret-stage">
             <p className="ask-name">{currentChange ? currentChange.name : picked.map((id) => lessonById(id).name).join("  ") || "还没选"}</p>
             <p className="hint">{picked.length === 2 || picked.length === 4 ? "每小节换一个" : `选 2 个或 4 个才开始，现在 ${picked.length} 个`}</p>
-            {marks.length > 0 && <p className="sub">{marks.slice(-6).join("  ")}</p>}
+            {marks.length > 0 && <p className="sub" role="status">{marks.slice(-6).join("  ")}</p>}
           </div>
           <div className="fret-dock">
             <div className="dock-row">
@@ -486,7 +486,7 @@ export function FretboardPage(props: {
           <div className="fret-stage">
             {techQ && <StringLane label={`${STRING_LABELS[techQ.string]}弦`} from={techQ.from} to={techQ.to} done={techQ.done} />}
             <p className="hint">{TECHS.find((item) => item.id === tech)?.copy}</p>
-            <p className={techQ?.done ? "ok" : "sub"}>{techQ?.done ? "顺序和落点都对。" : `已通过 ${fret.correct[tech] ?? 0} 次`}</p>
+            <p className={techQ?.done ? "ok" : "sub"} role="status">{techQ?.done ? "顺序和落点都对。" : `已通过 ${fret.correct[tech] ?? 0} 次`}</p>
           </div>
           <button className="play" onClick={() => { void resumeAudio(); setTechQ(makeTech(tech)); }}>
             {techQ ? "下一题" : "出题"}
@@ -501,10 +501,13 @@ export function FretboardPage(props: {
 
 function MicLine(props: { ear: Ear }) {
   return (
-    <div className="text-row">
-      <button onClick={() => void props.ear.start()}>听琴</button>
-      {props.ear.status === "denied" && <span className="bad">麦克风被拒绝</span>}
-      {props.ear.status === "error" && <span className="bad">麦克风打不开</span>}
+    <div className="mic-line">
+      <div className="text-row">
+        <button onClick={() => void props.ear.start()}>打开麦克风</button>
+        {props.ear.status === "denied" && <span className="bad">麦克风被拒绝</span>}
+        {props.ear.status === "error" && <span className="bad">麦克风打不开</span>}
+      </div>
+      <p className="hint">麦克风只在这台设备上听你弹的音，不会上传。练之前先弹一下，确认顶部能看到音名。</p>
     </div>
   );
 }

@@ -1,7 +1,5 @@
 import type { ScoreLine } from "../model/score";
-import { renderLine } from "./render";
-
-const PAPER = "#1c140f";
+import { renderLine, SCORE_INK, SCORE_PAPER } from "./render";
 
 export async function downloadScore(
   lines: ScoreLine[],
@@ -19,7 +17,7 @@ export async function downloadScore(
     for (const line of lines) {
       const box = document.createElement("div");
       host.append(box);
-      renderLine(box, line, numerator, denominator, PAPER, "#f7f1e8");
+      renderLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER);
       const svg = box.querySelector("svg");
       if (svg) svgs.push(svg);
     }

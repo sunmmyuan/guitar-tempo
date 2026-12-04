@@ -75,7 +75,7 @@ export type ScoreState = {
   lines: ScoreLine[];
 };
 
-export const MEASURES_PER_LINE = 4;
+export const MEASURES_PER_LINE = 2;
 
 function blankMeasure(): ScoreMeasure {
   return { cells: [] };
