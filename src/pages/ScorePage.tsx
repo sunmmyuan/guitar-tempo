@@ -27,7 +27,7 @@ import type { MetroState } from "../storage";
 
 type Focus = { line: number; measure: number; cell: number; note: number };
 type Spot = { line: number; measure: number };
-type Now = { measure: number; cell: number; note: number };
+type Now = { line: number; measure: number; cell: number; note: number };
 
 function LineArt(props: {
   score: ScoreState;
@@ -163,9 +163,7 @@ export function ScorePage(props: {
   }
 
   function start(bpm = metro.bpm) {
-    const line = score.lines[edit.line];
-    if (!line) return;
-    const built = buildLineClicks(line, bpm, score.numerator, score.denominator, metro.accents);
+    const built = buildScoreClicks(score, bpm, metro.accents);
     if (!built.events.length) return;
     const count = buildBeatClicks(bpm, score.numerator, score.denominator, metro.accents);
     player.start(built.events, built.measureSec, count.events, count.measureSec);
@@ -183,9 +181,9 @@ export function ScorePage(props: {
   const focused = focus ? score.lines[focus.line]?.measures[focus.measure]?.cells[focus.cell] : undefined;
   const sounding = focused ? rhythmById(focused.rhythm).onsets.filter((onset) => !onset.rest).length : 0;
   const notes = focused ? pad(focused, sounding) : [];
-  const playable = score.lines[edit.line]?.measures.some((item) => item.cells.length) ?? false;
+  const playable = score.lines.some((item) => item.measures.some((measure) => measure.cells.length > 0));
   const blank = score.lines.every((item) => item.measures.every((measure) => measure.cells.length === 0));
-  const now = playing ? playheadSpot(score.lines[edit.line], player.playhead(), metro.bpm, score.numerator, score.denominator) : null;
+  const now = playing ? playheadSpot(score.lines, player.playhead(), metro.bpm, score.numerator, score.denominator) : null;
 
   return (
     <section className="sheet score-page">
@@ -226,7 +224,7 @@ export function ScorePage(props: {
             score={score}
             line={lineIndex}
             focusKey={focus?.line === lineIndex ? `${focus.measure}:${focus.cell}:${focus.note}` : ""}
-            nowKey={playing && lineIndex === edit.line && now ? `${now.measure}:${now.cell}:${now.note}` : ""}
+            nowKey={playing && now && now.line === lineIndex ? `${now.measure}:${now.cell}:${now.note}` : ""}
             onPick={choose}
           />
         </article>
@@ -450,15 +448,38 @@ function cloneLine(line: ScoreLine): ScoreLine {
   return { measures: line.measures.map((measure) => ({ cells: cloneCells(measure.cells) })) };
 }
 
-function playheadSpot(line: ScoreLine | undefined, head: number | null, bpm: number, numerator: number, denominator: number): Now | null {
-  if (!line || head == null) return null;
+function playheadSpot(lines: ScoreLine[], head: number | null, bpm: number, numerator: number, denominator: number): Now | null {
+  if (head == null) return null;
   const sixteenth = 60 / bpm / 4;
   const bar = measureSixteenths(numerator, denominator) * sixteenth;
   if (bar <= 0) return null;
-  const measure = Math.min(line.measures.length - 1, Math.floor(head / bar + 1e-6));
-  const ids = line.measures[measure].cells.map((cell) => cell.rhythm);
-  const spot = placeInMeasure(ids, (head - measure * bar) / sixteenth);
-  return spot ? { measure, ...spot } : null;
+  let offset = 0;
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
+    const span = bar * Math.max(1, line.measures.length);
+    if (head < offset + span - 1e-6) {
+      const local = head - offset;
+      const measure = Math.min(line.measures.length - 1, Math.floor(local / bar + 1e-6));
+      const ids = line.measures[measure].cells.map((cell) => cell.rhythm);
+      const spot = placeInMeasure(ids, (local - measure * bar) / sixteenth);
+      return spot ? { line: lineIndex, measure, ...spot } : null;
+    }
+    offset += span;
+  }
+  return null;
+}
+
+function buildScoreClicks(score: ScoreState, bpm: number, accents: Accent[]) {
+  const sixteenth = 60 / bpm / 4;
+  const bar = measureSixteenths(score.numerator, score.denominator) * sixteenth;
+  const events: ClickEvent[] = [];
+  let offset = 0;
+  for (const line of score.lines) {
+    const built = buildLineClicks(line, bpm, score.numerator, score.denominator, accents);
+    for (const event of built.events) events.push({ ...event, offset: event.offset + offset });
+    offset += bar * Math.max(1, line.measures.length);
+  }
+  return { events, measureSec: Math.max(0.05, offset) };
 }
 
 function buildLineClicks(line: ScoreLine, bpm: number, numerator: number, denominator: number, accents: Accent[]) {
