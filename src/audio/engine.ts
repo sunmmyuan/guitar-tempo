@@ -40,13 +40,12 @@ export function referenceBlocking(): boolean {
   return performance.now() < referenceUntil;
 }
 
-// CC0 click samples from Freesound:
-// "Click Metronome atonal high" by lennartgreen (566888) and
-// "Metronome click" by edgyboi1 (490276). Trimmed and level-matched.
+// CC0 metronome pulse pair by unfa on Freesound:
+// "Metronome 2kHz (strong pulse)" (243748) and "Metronome 1kHz (weak pulse)" (243749).
 const CLICKS: Record<ClickKind, { url: string; gain: number }> = {
   accent: { url: accentUrl, gain: 0.95 },
-  normal: { url: normalUrl, gain: 0.8 },
-  soft: { url: normalUrl, gain: 0.38 },
+  normal: { url: normalUrl, gain: 0.72 },
+  soft: { url: normalUrl, gain: 0.35 },
 };
 
 const clickBuffers = new Map<AudioContext, Partial<Record<ClickKind, AudioBuffer>>>();
