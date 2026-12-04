@@ -4,6 +4,7 @@ import { useEar } from "./audio/useEar";
 import { Shell, type TabId } from "./components/Shell";
 import { FretboardPage } from "./pages/FretboardPage";
 import { MetronomePage } from "./pages/MetronomePage";
+import { TunerPage } from "./pages/TunerPage";
 import { fitCells, resizeAccents } from "./model/rhythm";
 import { fitScoreCells } from "./model/score";
 import { downloadScore } from "./score/export";
@@ -18,7 +19,7 @@ export function App() {
   const [saving, setSaving] = useState(false);
   const player = useRef<Player | null>(null);
   if (!player.current) player.current = createPlayer();
-  const ear = useEar(tab === "fret");
+  const ear = useEar(tab === "fret" || tab === "tune");
 
   useEffect(() => {
     saveState(state);
@@ -81,16 +82,17 @@ export function App() {
         onPick: (kind) => void saveScore(kind),
       } : undefined}
     >
-      {tab === "metro" && <MetronomePage metro={state.metro} onChange={(metro) => setState({ ...state, metro })} onMeter={setMeter} onBpm={setBpm} player={player.current} />}
+      {tab === "tune" && <TunerPage ear={ear} />}
+      {tab === "metro" && <MetronomePage metro={state.metro} onChange={(metro) => setState((current) => ({ ...current, metro }))} onMeter={setMeter} onBpm={setBpm} player={player.current} />}
       {tab === "score" && (
         <Suspense fallback={<p className="hint">正在铺开谱纸…</p>}>
-          <ScorePage score={state.score} onChange={(score) => setState({ ...state, score })} metro={state.metro} onMeter={setMeter} onBpm={setBpm} player={player.current!} />
+          <ScorePage score={state.score} onChange={(score) => setState((current) => ({ ...current, score }))} metro={state.metro} onMeter={setMeter} onBpm={setBpm} player={player.current!} />
         </Suspense>
       )}
       {tab === "fret" && (
         <FretboardPage
           fret={state.fret}
-          onFret={(fret) => setState({ ...state, fret })}
+          onFret={(fret) => setState((current) => ({ ...current, fret }))}
           metro={state.metro}
           ear={ear}
           player={player.current}

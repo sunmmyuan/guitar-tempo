@@ -20,6 +20,7 @@ import {
   type RhythmId,
 } from "../model/rhythm";
 import { blankLine, blankNote, emptyNotes, MEASURES_PER_LINE, NOTE_TECHS, withTech, withoutTech, type NoteTech, type TechGroup, type ScoreCell, type ScoreLine, type ScoreNote, type ScoreState } from "../model/score";
+import { PRESETS, type Preset } from "../model/presets";
 import { STRING_LABELS } from "../model/theory";
 import { renderLine } from "../score/render";
 import type { MetroState } from "../storage";
@@ -98,6 +99,7 @@ export function ScorePage(props: {
   const [edit, setEdit] = useState<Spot>({ line: 0, measure: 0 });
   const [focus, setFocus] = useState<Focus | null>(null);
   const [undo, setUndo] = useState<{ score: ScoreState; text: string } | null>(null);
+  const [showPresets, setShowPresets] = useState(true);
   const [rhythm, setRhythm] = useState<RhythmId>("quarter");
   const [playing, setPlaying] = useState(false);
   const [, frame] = useState(0);
@@ -133,6 +135,17 @@ export function ScorePage(props: {
   function stop() {
     player.stop();
     setPlaying(false);
+  }
+
+  function loadPreset(preset: Preset) {
+    stop();
+    setUndo({ score, text: `已载入「${preset.name}」` });
+    props.onMeter(4, 4);
+    onChange(preset.make());
+    setEdit({ line: 0, measure: 0 });
+    setFocus(null);
+    setRhythm("quarter");
+    setShowPresets(false);
   }
 
   function readBpm(value: string): number {
@@ -219,8 +232,22 @@ export function ScorePage(props: {
         </article>
       ))}
       </div>
-      {blank && <p className="hint">点谱面选一个位置，再从下方节奏型里挑一个，开始写第一行。</p>}
+      {blank && <p className="hint">先用一段示例跟着练，或者点谱面选位置，自己从下面挑节奏型开始写。</p>}
+      {showPresets && (
+        <div className="preset-block">
+          <p className="preset-kicker">示例谱</p>
+          <div className="preset-row">
+            {PRESETS.map((preset) => (
+              <button key={preset.id} className="preset-chip" onClick={() => loadPreset(preset)}>
+                <strong>{preset.name}</strong>
+                <small>{preset.hint}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="text-row">
+        <button onClick={() => setShowPresets((value) => !value)}>{showPresets ? "收起示例" : "示例"}</button>
         <button onClick={() => update((current) => ({ ...current, lines: [...current.lines, blankLine()] }))}>加一行</button>
       </div>
       {line && (

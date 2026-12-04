@@ -27,14 +27,14 @@ type TechQuestion = { kind: TechKind; string: number; from: number; to: number; 
 type NameQuestion = { midi: number; since: number; done: boolean };
 type EarQuestion = { midi: number; since: number; revealed: boolean; done: boolean };
 
-const MODES: { id: FretState["mode"]; label: string }[] = [
-  { id: "view", label: "查看" },
-  { id: "name", label: "找音" },
-  { id: "ear", label: "听同音" },
-  { id: "chord", label: "和弦" },
-  { id: "boxes", label: "五声" },
-  { id: "changes", label: "换和弦" },
-  { id: "tech", label: "手法" },
+const MODES: { id: FretState["mode"]; label: string; help: string }[] = [
+  { id: "view", label: "查看", help: "用来看：亮出音阶，或点一个音，看它在整把琴上的位置。" },
+  { id: "name", label: "找音", help: "屏幕给出一个音名，你把它弹出来；麦克风听到对的音就算过。" },
+  { id: "ear", label: "听同音", help: "先听一个音，再用吉他弹出同一个音高，音名可以隐藏。" },
+  { id: "chord", label: "和弦", help: "看指法，盖住后自己弹；麦克风对上组成音才算过。" },
+  { id: "boxes", label: "五声", help: "小调五声的五个把位指型，左右滑动查看，低/高整体移动。" },
+  { id: "changes", label: "换和弦", help: "选 2 或 4 个和弦，跟着节拍每小节换一个，逐个判分。" },
+  { id: "tech", label: "手法", help: "推弦、击弦、勾弦、滑弦：按顺序弹出起点音和落点音。" },
 ];
 
 const TECHS: { id: TechKind; label: string; copy: string }[] = [
@@ -66,7 +66,6 @@ export function FretboardPage(props: {
   const [majorBoxes, setMajorBoxes] = useState(false);
   const [boxShift, setBoxShift] = useState(0);
   const [picked, setPicked] = useState<string[]>(["G", "D"]);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [running, setRunning] = useState(false);
   const [marks, setMarks] = useState<string[]>([]);
   const [measure, setMeasure] = useState(0);
@@ -231,30 +230,22 @@ export function FretboardPage(props: {
   const liveJudgement = covered && ear.bins ? judgeChord(ear.bins, lesson.pcs) : null;
   const movableJudgement = ear.bins ? judgeChord(ear.bins, moved.pcs) : null;
 
-  const modeLabel = MODES.find((mode) => mode.id === fret.mode)?.label ?? "查看";
-
   return (
     <section className="sheet fret-page">
-      <button className="mode-switch" aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>
-        <span>练习</span>
-        <strong>{modeLabel}</strong>
-      </button>
-      {menuOpen && (
-        <>
-          <button className="side-scrim" aria-label="关闭菜单" onClick={() => setMenuOpen(false)} />
-          <nav className="mode-menu" aria-label="指板功能">
-            {MODES.map((mode) => (
-              <button
-                key={mode.id}
-                className={fret.mode === mode.id ? "on" : ""}
-                onClick={() => { setRunning(false); onFret({ ...fret, mode: mode.id }); setMenuOpen(false); }}
-              >
-                {mode.label}
-              </button>
-            ))}
-          </nav>
-        </>
-      )}
+      <div className="mode-strip" role="tablist" aria-label="指板练习">
+        {MODES.map((mode) => (
+          <button
+            key={mode.id}
+            role="tab"
+            aria-selected={fret.mode === mode.id}
+            className={fret.mode === mode.id ? "on" : ""}
+            onClick={() => { setRunning(false); onFret({ ...fret, mode: mode.id }); }}
+          >
+            {mode.label}
+          </button>
+        ))}
+      </div>
+      <p className="mode-note">{MODES.find((mode) => mode.id === fret.mode)?.help}</p>
 
       {fret.mode === "view" && (
         <>
@@ -298,8 +289,8 @@ export function FretboardPage(props: {
                 </select>
               </label>
               <label className="field">
-                <span>点亮</span>
-                <select aria-label="点亮" value={focus ?? ""} onChange={(event) => lookAt(event.target.value === "" ? null : Number(event.target.value))}>
+                <span>只看</span>
+                <select aria-label="只看某个音" value={focus ?? ""} onChange={(event) => lookAt(event.target.value === "" ? null : Number(event.target.value))}>
                   <option value="">无</option>
                   {NOTE_NAMES.map((name, index) => <option key={name} value={index}>{name}</option>)}
                 </select>

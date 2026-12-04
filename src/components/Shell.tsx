@@ -2,9 +2,18 @@ import type { ReactNode } from "react";
 import type { HzNote } from "../model/theory";
 import type { EarStatus } from "../audio/useEar";
 
-export type TabId = "metro" | "score" | "fret";
+export type TabId = "tune" | "metro" | "score" | "fret";
 
 function TabIcon(props: { id: TabId }) {
+  if (props.id === "tune") {
+    return (
+      <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 3v6.5a4 4 0 0 0 8 0V3" />
+        <path d="M12 13.5V21" />
+        <path d="M9 21h6" />
+      </svg>
+    );
+  }
   if (props.id === "metro") {
     return (
       <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -79,10 +88,10 @@ export function Shell(props: {
         </header>
         <main>{props.children}</main>
         <nav className="nav">
-          {(["metro", "score", "fret"] as const).map((id) => (
+          {(["tune", "metro", "score", "fret"] as const).map((id) => (
             <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)} aria-current={props.tab === id ? "page" : undefined}>
               <TabIcon id={id} />
-              <span>{id === "metro" ? "节拍" : id === "score" ? "乐谱" : "指板"}</span>
+              <span>{id === "tune" ? "调音" : id === "metro" ? "节拍" : id === "score" ? "乐谱" : "指板"}</span>
             </button>
           ))}
         </nav>
