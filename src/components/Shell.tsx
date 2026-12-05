@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { HzNote } from "../model/theory";
 import type { EarStatus } from "../audio/useEar";
 
-export type TabId = "tune" | "metro" | "score" | "fret";
+export type TabId = "tune" | "metro" | "score" | "fret" | "rhythm";
 
 function TabIcon(props: { id: TabId }) {
   if (props.id === "tune") {
@@ -62,12 +62,16 @@ export function Shell(props: {
     onPick: (kind: "png" | "pdf") => void;
   };
   playback?: { label: string; onStop: () => void };
+  back?: () => void;
   children: ReactNode;
 }) {
   return (
     <div className="stage">
       <div className="phone">
         <header className="top">
+          {props.back && (
+            <button className="back-btn" onClick={props.back} aria-label="返回">←</button>
+          )}
           <h1 className="brand">琴房</h1>
           <div className="hear" aria-live="polite">
             <span className="hear-dot" data-status={props.status} data-live={Boolean(props.live?.inTune)} aria-hidden="true" />
@@ -95,14 +99,16 @@ export function Shell(props: {
             <button className="np-stop" onClick={props.playback.onStop}>停止</button>
           </div>
         )}
-        <nav className="nav">
-          {(["tune", "metro", "score", "fret"] as const).map((id) => (
-            <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)} aria-current={props.tab === id ? "page" : undefined}>
-              <TabIcon id={id} />
-              <span>{id === "tune" ? "调音" : id === "metro" ? "节拍" : id === "score" ? "乐谱" : "指板"}</span>
-            </button>
-          ))}
-        </nav>
+        {props.tab !== "rhythm" && (
+          <nav className="nav">
+            {(["tune", "metro", "score", "fret"] as const).map((id) => (
+              <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)} aria-current={props.tab === id ? "page" : undefined}>
+                <TabIcon id={id} />
+                <span>{id === "tune" ? "调音" : id === "metro" ? "节拍" : id === "score" ? "乐谱" : "指板"}</span>
+              </button>
+            ))}
+          </nav>
+        )}
       </div>
     </div>
   );

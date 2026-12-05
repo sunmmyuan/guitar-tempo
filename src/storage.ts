@@ -1,4 +1,4 @@
-import { blankScore, fitScoreCells, MEASURES_PER_LINE, NOTE_TECHS, type NoteTech, type ScoreState } from "./model/score";
+import { blankLine, blankScore, fitScoreCells, MEASURES_PER_LINE, NOTE_TECHS, type NoteTech, type ScoreLine, type ScoreState } from "./model/score";
 import { fitCells, isRhythmId, resizeAccents, type Accent, type RhythmId } from "./model/rhythm";
 import type { ScaleId } from "./model/theory";
 
@@ -22,10 +22,15 @@ export type FretState = {
   correct: Record<string, number>;
 };
 
+export type RhythmState = {
+  lines: ScoreLine[];
+};
+
 export type SavedState = {
   version: 1;
   metro: MetroState;
   score: ScoreState;
+  rhythm: RhythmState;
   fret: FretState;
 };
 
@@ -45,6 +50,7 @@ export function defaultState(): SavedState {
       ramp: false,
     },
     score: blankScore(),
+    rhythm: { lines: [blankLine()] },
     fret: { mode: "view", root: 0, scale: "minPen", correct: {} },
   };
 }
@@ -76,29 +82,14 @@ export function sanitize(input: unknown): SavedState | null {
   const score: ScoreState = {
     numerator: scoreNumerator,
     denominator: scoreDenominator,
-    lines: lines.map((line) => {
-      // Keep saved lines that already hold more measures than the current default.
-      const count = Math.max(MEASURES_PER_LINE, Array.isArray(line?.measures) ? line.measures.length : 0);
-      return {
-        measures: Array.from({ length: count }, (_, index) => {
-          const measure = line?.measures?.[index];
-          const source = Array.isArray(measure?.cells) ? measure.cells : [];
-          const cells = source.flatMap((cell) => {
-            if (!cell || typeof cell.rhythm !== "string" || !isRhythmId(cell.rhythm)) return [];
-            const notes = Array.isArray(cell.notes)
-              ? cell.notes.map((note) => ({
-                  string: clampInt(note?.string, 0, 5),
-                  fret: note?.fret == null ? null : clampInt(note.fret, 0, 24),
-                  mute: Boolean(note?.mute),
-                  techs: readTechs(note?.techs),
-                }))
-              : [];
-            return [{ rhythm: cell.rhythm, notes }];
-          });
-          return { cells: fitScoreCells(cells, scoreNumerator, scoreDenominator) };
-        }),
-      };
-    }),
+    lines: lines.map((line) => sanitizeScoreLine(line, scoreNumerator, scoreDenominator)),
+  };
+  const rhythmRaw = raw.rhythm;
+  const rhythmLines = Array.isArray(rhythmRaw?.lines) ? rhythmRaw.lines : [];
+  const rhythm: RhythmState = {
+    lines: rhythmLines.length
+      ? rhythmLines.map((line) => sanitizeScoreLine(line, numerator, denominator))
+      : [blankLine()],
   };
   return {
     version: 1,
@@ -113,6 +104,7 @@ export function sanitize(input: unknown): SavedState | null {
       ramp: Boolean(raw.metro.ramp),
     },
     score,
+    rhythm,
     fret: {
       mode: isMode(raw.fret.mode) ? raw.fret.mode : "view",
       root: clampInt(raw.fret.root, 0, 11),
@@ -121,6 +113,35 @@ export function sanitize(input: unknown): SavedState | null {
         Object.entries(raw.fret.correct).filter((entry): entry is [string, number] => typeof entry[1] === "number"),
       ) : {},
     },
+  };
+}
+
+function sanitizeScoreLine(line: unknown, numerator: number, denominator: number): ScoreLine {
+  const measures = (line as { measures?: unknown[] } | null | undefined)?.measures;
+  // Keep saved lines that already hold more measures than the current default.
+  const count = Math.max(MEASURES_PER_LINE, Array.isArray(measures) ? measures.length : 0);
+  return {
+    measures: Array.from({ length: count }, (_, index) => {
+      const measure = Array.isArray(measures) ? (measures[index] as { cells?: unknown[] } | undefined) : undefined;
+      const source = Array.isArray(measure?.cells) ? measure.cells : [];
+      const cells = source.flatMap((cell) => {
+        const value = cell as { rhythm?: unknown; notes?: unknown[] } | null;
+        if (!value || typeof value.rhythm !== "string" || !isRhythmId(value.rhythm)) return [];
+        const notes = Array.isArray(value.notes)
+          ? value.notes.map((note) => {
+              const item = note as { string?: unknown; fret?: unknown; mute?: unknown; techs?: unknown } | null;
+              return {
+                string: clampInt(item?.string, 0, 5),
+                fret: item?.fret == null ? null : clampInt(item.fret, 0, 24),
+                mute: Boolean(item?.mute),
+                techs: readTechs(item?.techs),
+              };
+            })
+          : [];
+        return [{ rhythm: value.rhythm, notes }];
+      });
+      return { cells: fitScoreCells(cells, numerator, denominator) };
+    }),
   };
 }
 

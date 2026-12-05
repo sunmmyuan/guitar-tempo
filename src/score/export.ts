@@ -1,11 +1,29 @@
 import type { ScoreLine } from "../model/score";
-import { renderLine, SCORE_INK, SCORE_PAPER } from "./render";
+import { renderLine, renderRhythmLine, SCORE_INK, SCORE_PAPER } from "./render";
 
 export async function downloadScore(
   lines: ScoreLine[],
   numerator: number,
   denominator: number,
   kind: "png" | "pdf",
+) {
+  await downloadLines(lines, (box, line) => renderLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER), kind, "琴房乐谱");
+}
+
+export async function downloadRhythm(
+  lines: ScoreLine[],
+  numerator: number,
+  denominator: number,
+  kind: "png" | "pdf",
+) {
+  await downloadLines(lines, (box, line) => renderRhythmLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER), kind, "琴房节奏");
+}
+
+async function downloadLines(
+  lines: ScoreLine[],
+  renderOne: (box: HTMLDivElement, line: ScoreLine) => void,
+  kind: "png" | "pdf",
+  name: string,
 ) {
   const host = document.createElement("div");
   host.style.position = "fixed";
@@ -17,7 +35,7 @@ export async function downloadScore(
     for (const line of lines) {
       const box = document.createElement("div");
       host.append(box);
-      renderLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER);
+      renderOne(box, line);
       const svg = box.querySelector("svg");
       if (svg) svgs.push(svg);
     }
@@ -43,12 +61,12 @@ export async function downloadScore(
     }
     if (kind === "png") {
       const png = await blobOf(canvas, "image/png");
-      if (png) saveBlob(png, "琴房乐谱.png");
+      if (png) saveBlob(png, `${name}.png`);
       return;
     }
     const jpeg = await blobOf(canvas, "image/jpeg", 0.92);
     if (!jpeg) return;
-    saveBlob(pdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), canvas.width, canvas.height), "琴房乐谱.pdf");
+    saveBlob(pdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), canvas.width, canvas.height), `${name}.pdf`);
   } finally {
     host.remove();
   }

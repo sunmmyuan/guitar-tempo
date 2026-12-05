@@ -5,15 +5,16 @@ import { useWakeLock } from "./audio/wake";
 import { Shell, type TabId } from "./components/Shell";
 import { FretboardPage } from "./pages/FretboardPage";
 import { MetronomePage } from "./pages/MetronomePage";
+import { RhythmPage } from "./pages/RhythmPage";
 import { TunerPage } from "./pages/TunerPage";
 import { fitCells, resizeAccents } from "./model/rhythm";
 import { fitScoreCells } from "./model/score";
-import { downloadScore } from "./score/export";
+import { downloadRhythm, downloadScore } from "./score/export";
 import { loadState, saveState, type SavedState } from "./storage";
 
 const ScorePage = lazy(() => import("./pages/ScorePage").then((module) => ({ default: module.ScorePage })));
 
-type Playback = { source: "metro" | "score" | "changes"; label: string };
+type Playback = { source: "metro" | "score" | "rhythm" | "changes"; label: string };
 
 export function App() {
   const [state, setState] = useState<SavedState>(() => loadState());
@@ -61,6 +62,17 @@ export function App() {
     }
   }
 
+  async function saveRhythm(kind: "png" | "pdf") {
+    setSaveOpen(false);
+    setSaving(true);
+    try {
+      const lines = state.rhythm.lines.filter((line) => line.measures.some((measure) => measure.cells.length > 0));
+      await downloadRhythm(lines.length ? lines : state.rhythm.lines, state.metro.numerator, state.metro.denominator, kind);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function setMeter(numerator: number, denominator: number) {
     setState((current) => ({
       ...current,
@@ -79,6 +91,11 @@ export function App() {
           measures: line.measures.map((measure) => ({ cells: fitScoreCells(measure.cells, numerator, denominator) })),
         })),
       },
+      rhythm: {
+        lines: current.rhythm.lines.map((line) => ({
+          measures: line.measures.map((measure) => ({ cells: fitScoreCells(measure.cells, numerator, denominator) })),
+        })),
+      },
     }));
   }
 
@@ -89,6 +106,7 @@ export function App() {
   const mini = playback && !(
     (playback.source === "metro" && tab === "metro")
     || (playback.source === "score" && tab === "score")
+    || (playback.source === "rhythm" && tab === "rhythm")
     || (playback.source === "changes" && tab === "fret")
   )
     ? { label: playback.label, onStop: stopPlayback }
@@ -101,11 +119,17 @@ export function App() {
       status={ear.status}
       live={ear.live}
       playback={mini}
+      back={tab === "rhythm" ? () => setTab("metro") : undefined}
       save={tab === "score" ? {
         open: saveOpen,
         busy: saving,
         onToggle: () => setSaveOpen((value) => !value),
         onPick: (kind) => void saveScore(kind),
+      } : tab === "rhythm" ? {
+        open: saveOpen,
+        busy: saving,
+        onToggle: () => setSaveOpen((value) => !value),
+        onPick: (kind) => void saveRhythm(kind),
       } : undefined}
     >
       {tab === "tune" && <TunerPage ear={ear} />}
@@ -118,6 +142,18 @@ export function App() {
           player={player.current}
           playing={playback?.source === "metro"}
           onStart={() => startPlayback("metro", "节拍器")}
+          onStop={stopPlayback}
+          onOpenRhythm={() => setTab("rhythm")}
+        />
+      )}
+      {tab === "rhythm" && (
+        <RhythmPage
+          lines={state.rhythm.lines}
+          onChange={(lines) => setState((current) => ({ ...current, rhythm: { lines } }))}
+          meter={state.metro}
+          player={player.current}
+          playing={playback?.source === "rhythm"}
+          onStart={() => startPlayback("rhythm", "写节奏")}
           onStop={stopPlayback}
         />
       )}

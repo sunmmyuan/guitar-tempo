@@ -5,7 +5,7 @@ import { drawRhythm } from "../src/components/RhythmMark.tsx";
 import { chromaFromDb, pitchFromTimeDomain } from "../src/audio/pitch.ts";
 import { describeHz, midiAt } from "../src/model/theory.ts";
 import { blankLine, emptyNotes } from "../src/model/score.ts";
-import { renderLine } from "../src/score/render.ts";
+import { renderLine, renderRhythmLine } from "../src/score/render.ts";
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -110,6 +110,21 @@ line.measures[1].cells = [
 renderLine(host, line, 4, 4);
 const svg = host.querySelector("svg")?.innerHTML ?? "";
 assert(svg.length > 100, "score svg should render");
+const rhythmHost = dom.window.document.createElement("div") as HTMLDivElement;
+dom.window.document.body.append(rhythmHost);
+const rhythm = blankLine();
+rhythm.measures[0].cells = [
+  { rhythm: "quarter", notes: [] },
+  { rhythm: "eighths", notes: [] },
+  { rhythm: "e16", notes: [] },
+  { rhythm: "trip", notes: [] },
+];
+rhythm.measures[1].cells = [{ rhythm: "whole", notes: [] }];
+renderRhythmLine(rhythmHost, rhythm, 4, 4);
+const rhythmSvg = rhythmHost.querySelector("svg")?.innerHTML ?? "";
+assert(rhythmSvg.length > 100, "rhythm svg should render");
+assert(rhythmSvg.includes("vf-stavenote"), "rhythm notes should be drawn");
+assert(rhythmSvg.includes("beam"), "rhythm eighth notes should be beamed");
 assert(svg.includes("beam"), "eighths and sixteenths should be beamed");
 assert(svg.includes("data-note"), "staff notes should be tappable");
 for (const rhythm of RHYTHMS) {

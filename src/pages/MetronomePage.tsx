@@ -34,6 +34,7 @@ export function MetronomePage(props: {
   playing: boolean;
   onStart: () => void;
   onStop: () => void;
+  onOpenRhythm: () => void;
 }) {
   const { metro, onChange, player, playing } = props;
   const [draft, setDraft] = useState(String(metro.bpm));
@@ -148,6 +149,9 @@ export function MetronomePage(props: {
 
   return (
     <section className="sheet">
+      <div className="metro-toolbar">
+        <button className="ghost-link" onClick={props.onOpenRhythm}>写节奏 →</button>
+      </div>
       <div className="screen">
       <div className="dots" aria-label="重音">
         {metro.accents.map((accent, index) => (

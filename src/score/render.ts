@@ -267,6 +267,128 @@ function drawMeasure(
   drawLinks(context, drawn, ink);
 }
 
+type RhythmDrawn = {
+  stave: StaveNote;
+  rest: boolean;
+  span: number;
+  tuplet: boolean;
+  cell: number;
+};
+
+function rhythmPair(onset: Onset, ink: string): RhythmDrawn {
+  const stave = new StaveNote({
+    keys: ["b/4"],
+    duration: onset.vex,
+    type: onset.rest ? "r" : undefined,
+  });
+  stave.setStemDirection(Stem.UP);
+  stave.setStyle(inkStyle(ink));
+  return { stave, rest: onset.rest, span: onset.span, tuplet: Boolean(onset.tuplet) && !onset.rest, cell: -1 };
+}
+
+function rhythmNotesFor(measure: ScoreMeasure, numerator: number, denominator: number, ink: string): RhythmDrawn[] {
+  const drawn: RhythmDrawn[] = [];
+  let used = 0;
+  measure.cells.forEach((cell, cellIndex) => {
+    const rhythm = rhythmById(cell.rhythm);
+    for (const onset of rhythm.onsets) {
+      const item = rhythmPair(onset, ink);
+      item.cell = cellIndex;
+      drawn.push(item);
+    }
+    used += rhythm.sixteenths;
+  });
+  for (const token of restTokens(Math.max(0, measureSixteenths(numerator, denominator) - used))) {
+    drawn.push(rhythmPair({ pos: 0, span: 4, rest: true, vex: token }, ink));
+  }
+  return drawn;
+}
+
+function rhythmGroups(drawn: RhythmDrawn[]): Map<number, RhythmDrawn[]> {
+  const groups = new Map<number, RhythmDrawn[]>();
+  for (const item of drawn) {
+    if (item.cell < 0) continue;
+    const group = groups.get(item.cell) ?? [];
+    group.push(item);
+    groups.set(item.cell, group);
+  }
+  return groups;
+}
+
+function drawRhythmMeasure(
+  context: ReturnType<Renderer["getContext"]>,
+  measure: ScoreMeasure,
+  x: number,
+  width: number,
+  numerator: number,
+  denominator: number,
+  lead: boolean,
+  ink: string,
+) {
+  const drawn = rhythmNotesFor(measure, numerator, denominator, ink);
+  const stave = new Stave(x, 20, width, { space_above_staff_ln: 2, space_below_staff_ln: 1 });
+  if (lead) stave.addClef("percussion").addTimeSignature(`${numerator}/${denominator}`);
+  stave.setStyle(inkStyle(ink));
+  stave.setContext(context).draw();
+  const voice = new Voice({ num_beats: numerator, beat_value: denominator }).setMode(Voice.Mode.SOFT);
+  voice.addTickables(drawn.map((item) => item.stave));
+  new Formatter().joinVoices([voice]).format([voice], width - (lead ? 64 : 18));
+  voice.draw(context, stave);
+
+  const groups = rhythmGroups(drawn);
+  for (const group of groups.values()) {
+    let run: StaveNote[] = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const beam = new Beam(run);
+        beam.setStyle(inkStyle(ink));
+        beam.setContext(context).draw();
+      }
+      run = [];
+    };
+    for (const item of group) {
+      if (!item.rest && item.span < 4) run.push(item.stave);
+      else flush();
+    }
+    flush();
+  }
+  for (const group of groups.values()) {
+    const notes = group.filter((item) => item.tuplet).map((item) => item.stave);
+    if (notes.length >= 3) {
+      const tuplet = new Tuplet(notes);
+      tuplet.setStyle(inkStyle(ink));
+      tuplet.setContext(context).draw();
+    }
+  }
+}
+
+export function renderRhythmLine(
+  element: HTMLDivElement,
+  line: ScoreLine,
+  numerator: number,
+  denominator: number,
+  ink = SCORE_INK,
+  paper = SCORE_PAPER,
+) {
+  const widths = line.measures.map((measure, index) => {
+    const count = Math.max(1, measure.cells.reduce((sum, cell) => sum + rhythmById(cell.rhythm).onsets.length, 0));
+    return Math.max(index === 0 ? 170 : 150, count * 20 + 60);
+  });
+  const width = widths.reduce((sum, item) => sum + item, 0) + 16;
+  element.innerHTML = "";
+  const renderer = new Renderer(element, Renderer.Backends.SVG);
+  renderer.resize(width, 100);
+  const context = renderer.getContext();
+  context.setBackgroundFillStyle(paper);
+  context.setFillStyle(ink);
+  context.setStrokeStyle(ink);
+  let x = 6;
+  line.measures.forEach((measure, index) => {
+    drawRhythmMeasure(context, measure, x, widths[index], numerator, denominator, index === 0, ink);
+    x += widths[index];
+  });
+}
+
 export function renderLine(
   element: HTMLDivElement,
   line: ScoreLine,
