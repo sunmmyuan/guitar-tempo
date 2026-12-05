@@ -745,12 +745,13 @@ h2 {
 .rhythm-scroll { flex: 1; min-width: 0; overflow-x: auto; padding: 2px 4px 6px; }
 .rhythm-svg {
   display: inline-block;
+  max-width: 100%;
   padding: 8px 8px 4px;
   border-radius: 16px;
   background: var(--paper);
   box-shadow: 0 16px 34px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(0, 0, 0, 0.05);
 }
-.rhythm-svg svg { display: block; }
+.rhythm-svg svg { display: block; max-width: 100%; height: auto; }
 .rhythm-svg.is-current { box-shadow: 0 0 0 2px var(--brass), 0 16px 34px rgba(0, 0, 0, 0.38); }
 .rhythm-palette {
   display: grid;

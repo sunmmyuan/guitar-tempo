@@ -342,7 +342,7 @@ function drawRhythmMeasure(
   stave.setContext(context).draw();
   const voice = new Voice({ num_beats: numerator, beat_value: denominator }).setMode(Voice.Mode.SOFT);
   voice.addTickables(drawn.map((item) => item.stave));
-  new Formatter().joinVoices([voice]).format([voice], width - (lead ? 64 : 18));
+  new Formatter().joinVoices([voice]).format([voice], width - (lead ? 78 : 18));
   voice.draw(context, stave);
 
   let run: StaveNote[] = [];
@@ -392,7 +392,7 @@ export function renderRhythmLine(
 ) {
   const widths = line.measures.map((measure, index) => {
     const count = Math.max(1, measure.cells.reduce((sum, cell) => sum + rhythmById(cell.rhythm).onsets.length, 0));
-    return Math.max(index === 0 ? 170 : 150, count * 20 + 60);
+    return Math.max(index === 0 ? 196 : 150, count * 28 + (index === 0 ? 80 : 24));
   });
   const width = widths.reduce((sum, item) => sum + item, 0) + 16;
   element.innerHTML = "";
