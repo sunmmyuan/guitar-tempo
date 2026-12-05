@@ -1,4 +1,4 @@
-const CACHE = "qinfang-v2";
+const CACHE = "qinfang-v3";
 const SCOPE = self.registration.scope;
 const INDEX = new URL("./", SCOPE).href;
 const CORE = [
@@ -17,11 +17,28 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
-      .then(() => self.clients.claim()),
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    const stale = keys.filter((key) => key.startsWith("qinfang-") && key !== CACHE);
+    const wasUpdate = stale.length > 0;
+    await Promise.all(stale.map((key) => caches.delete(key)));
+    await self.clients.claim();
+
+    // On a real update, force every open page through a cache-busted reload so
+    // the phone stops showing the previous build.
+    if (wasUpdate) {
+      const clients = await self.clients.matchAll({ type: "window" });
+      await Promise.all(clients.map(async (client) => {
+        try {
+          const url = new URL(client.url);
+          url.searchParams.set("v", CACHE);
+          await client.navigate(url.href);
+        } catch {
+          // Client may be gone; nothing to reload.
+        }
+      }));
+    }
+  })());
 });
 
 self.addEventListener("fetch", (event) => {
@@ -29,10 +46,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   if (new URL(request.url).origin !== self.location.origin) return;
 
-  // Pages: try the network first so a new deploy shows up, fall back to the cached shell offline.
+  // Pages: bypass both the HTTP and CDN cache with a versioned URL so a new
+  // deploy shows up, and keep a copy for offline use.
   if (request.mode === "navigate") {
+    const busted = new URL(request.url);
+    busted.searchParams.set("v", CACHE);
     event.respondWith(
-      fetch(request)
+      fetch(busted.href, { cache: "no-store" })
         .then((response) => {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(INDEX, copy));
