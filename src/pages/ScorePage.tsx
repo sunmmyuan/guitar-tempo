@@ -106,6 +106,7 @@ export function ScorePage(props: {
   const [showPresets, setShowPresets] = useState(true);
   const [rhythm, setRhythm] = useState<RhythmId>("quarter");
   const [clickTrack, setClickTrack] = useState(false);
+  const [loop, setLoop] = useState(false);
   const [, frame] = useState(0);
   useWakeLock(playing);
   const tap = useTapTempo((bpm) => {
@@ -179,12 +180,12 @@ export function ScorePage(props: {
     return bpm;
   }
 
-  function start(bpm = metro.bpm, withClicks = clickTrack) {
+  function start(bpm = metro.bpm, withClicks = clickTrack, withLoop = loop) {
     const built = buildScoreClicks(score, bpm, metro.accents);
     const tones = buildScoreTones(score, bpm);
     if (!built.events.length && !tones.length) return;
     const count = buildBeatClicks(bpm, score.numerator, score.denominator, metro.accents);
-    player.start(withClicks ? built.events : [], built.measureSec, count.events, count.measureSec, tones);
+    player.start(withClicks ? built.events : [], built.measureSec, count.events, count.measureSec, tones, !withLoop, props.onStop);
     props.onStart();
   }
 
@@ -451,12 +452,22 @@ export function ScorePage(props: {
               onClick={() => {
                 const next = !clickTrack;
                 setClickTrack(next);
-                if (playing) start(metro.bpm, next);
+                if (playing) start(metro.bpm, next, loop);
               }}
             >
               节拍声
             </button>
-            <span className="hint">播放时会弹出你写下的音；也可以叠加节拍点击。</span>
+            <button
+              className={loop ? "toggle on" : "toggle"}
+              onClick={() => {
+                const next = !loop;
+                setLoop(next);
+                if (playing) start(metro.bpm, clickTrack, next);
+              }}
+            >
+              循环
+            </button>
+            <span className="hint">默认放一遍；打开循环会反复播放。</span>
           </div>
         </div>
       </div>

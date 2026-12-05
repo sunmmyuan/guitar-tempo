@@ -1,13 +1,30 @@
 import type { ScoreLine } from "../model/score";
 import { renderLine, renderRhythmLine, SCORE_INK, SCORE_PAPER } from "./render";
 
+const EXPORT_MEASURES_PER_LINE = 4;
+
+/** The screen shows two measures per line for readability; print lays out four. */
+function reflowForPrint(lines: ScoreLine[]): ScoreLine[] {
+  const measures = lines.flatMap((line) => line.measures);
+  if (!measures.length) return lines;
+  const out: ScoreLine[] = [];
+  for (let index = 0; index < measures.length; index += EXPORT_MEASURES_PER_LINE) {
+    const chunk = measures
+      .slice(index, index + EXPORT_MEASURES_PER_LINE)
+      .map((measure) => ({ cells: measure.cells }));
+    while (chunk.length < EXPORT_MEASURES_PER_LINE) chunk.push({ cells: [] });
+    out.push({ measures: chunk });
+  }
+  return out;
+}
+
 export async function downloadScore(
   lines: ScoreLine[],
   numerator: number,
   denominator: number,
   kind: "png" | "pdf",
 ) {
-  await downloadLines(lines, (box, line) => renderLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER), kind, "琴房乐谱");
+  await downloadLines(reflowForPrint(lines), (box, line) => renderLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER), kind, "琴房乐谱");
 }
 
 export async function downloadRhythm(

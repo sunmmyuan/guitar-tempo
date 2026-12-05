@@ -97,7 +97,15 @@ export type Player = {
   measureSec: number;
   /** Audio-clock time when the first musical measure begins (count-in comes before it). */
   musicStart: number;
-  start: (events: ClickEvent[], measureSec: number, countIn?: ClickEvent[], countInSec?: number, tones?: ToneEvent[]) => void;
+  start: (
+    events: ClickEvent[],
+    measureSec: number,
+    countIn?: ClickEvent[],
+    countInSec?: number,
+    tones?: ToneEvent[],
+    once?: boolean,
+    onEnded?: () => void,
+  ) => void;
   stop: () => void;
   playhead: () => number | null;
 };
@@ -140,6 +148,8 @@ export function createPlayer(): Player {
   let tones: ToneEvent[] = [];
   let intro: ClickEvent[] = [];
   let nextLoop = 0;
+  let generation = 0;
+  let endTimer = 0;
   const live = new Set<AudioBufferSourceNode>();
   const liveTones = new Set<OscillatorNode>();
 
@@ -153,9 +163,11 @@ export function createPlayer(): Player {
     get musicStart() {
       return musicStart;
     },
-    start(nextEvents, nextMeasure, countIn = [], countInSec = nextMeasure, nextTones = []) {
+    start(nextEvents, nextMeasure, countIn = [], countInSec = nextMeasure, nextTones = [], once = false, onEnded) {
       const audio = getAudio();
       player.stop();
+      generation += 1;
+      const gen = generation;
       playing = true;
       events = nextEvents;
       tones = nextTones;
@@ -166,7 +178,7 @@ export function createPlayer(): Player {
       nextLoop = 0;
       let introDone = intro.length === 0;
       const pump = () => {
-        if (!playing || !context) return;
+        if (!playing || !context || generation !== gen) return;
         const now = context.currentTime;
         const horizon = now + 0.35;
         if (!introDone) {
@@ -200,18 +212,28 @@ export function createPlayer(): Player {
         timer = window.setTimeout(pump, 50);
       };
       void readyClicks(audio).then(() => {
-        if (!playing || context !== audio) return;
+        if (!playing || context !== audio || generation !== gen) return;
         if (audio.currentTime > startAt) {
           const shift = audio.currentTime + 0.05 - startAt;
           startAt += shift;
           musicStart += shift;
+        }
+        if (once) {
+          const delay = Math.max(0, (musicStart - audio.currentTime + measureSec) * 1000 + 80);
+          endTimer = window.setTimeout(() => {
+            if (!playing || generation !== gen) return;
+            player.stop();
+            onEnded?.();
+          }, delay);
         }
         pump();
       });
     },
     stop() {
       playing = false;
+      generation += 1;
       window.clearTimeout(timer);
+      window.clearTimeout(endTimer);
       for (const source of live) {
         source.onended = null;
         try {

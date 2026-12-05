@@ -160,22 +160,32 @@ function tupletsFor(drawn: Drawn[]): Tuplet[] {
 
 function beamsFor(drawn: Drawn[], ink: string): Beam[] {
   const beams: Beam[] = [];
-  for (const group of groupsOf(drawn)) {
-    let run: StemmableNote[] = [];
-    const flush = () => {
-      if (run.length >= 2) {
-        const beam = new Beam(run);
-        beam.setStyle(inkStyle(ink));
-        beams.push(beam);
-      }
-      run = [];
-    };
-    for (const item of group) {
-      if (item.beamable) run.push(item.stave);
-      else flush();
+  let run: StemmableNote[] = [];
+  let runTuplet = false;
+  const flush = () => {
+    if (run.length >= 2) {
+      const beam = new Beam(run);
+      beam.setStyle(inkStyle(ink));
+      beams.push(beam);
     }
-    flush();
+    run = [];
+    runTuplet = false;
+  };
+  for (const item of drawn) {
+    if (!item.beamable) {
+      flush();
+      continue;
+    }
+    if (item.tuplet) {
+      if (!runTuplet) flush();
+      run.push(item.stave);
+      runTuplet = true;
+    } else {
+      if (runTuplet) flush();
+      run.push(item.stave);
+    }
   }
+  flush();
   return beams;
 }
 
@@ -335,23 +345,33 @@ function drawRhythmMeasure(
   new Formatter().joinVoices([voice]).format([voice], width - (lead ? 64 : 18));
   voice.draw(context, stave);
 
-  const groups = rhythmGroups(drawn);
-  for (const group of groups.values()) {
-    let run: StaveNote[] = [];
-    const flush = () => {
-      if (run.length >= 2) {
-        const beam = new Beam(run);
-        beam.setStyle(inkStyle(ink));
-        beam.setContext(context).draw();
-      }
-      run = [];
-    };
-    for (const item of group) {
-      if (!item.rest && item.span < 4) run.push(item.stave);
-      else flush();
+  let run: StaveNote[] = [];
+  let runTuplet = false;
+  const flush = () => {
+    if (run.length >= 2) {
+      const beam = new Beam(run);
+      beam.setStyle(inkStyle(ink));
+      beam.setContext(context).draw();
     }
-    flush();
+    run = [];
+    runTuplet = false;
+  };
+  for (const item of drawn) {
+    if (item.rest || item.span >= 4) {
+      flush();
+      continue;
+    }
+    if (item.tuplet) {
+      if (!runTuplet) flush();
+      run.push(item.stave);
+      runTuplet = true;
+    } else {
+      if (runTuplet) flush();
+      run.push(item.stave);
+    }
   }
+  flush();
+  const groups = rhythmGroups(drawn);
   for (const group of groups.values()) {
     const notes = group.filter((item) => item.tuplet).map((item) => item.stave);
     if (notes.length >= 3) {
