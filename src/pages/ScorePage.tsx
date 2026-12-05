@@ -145,6 +145,15 @@ export function ScorePage(props: {
     props.onStop();
   }
 
+  function clearScore() {
+    if (score.lines.every((item) => item.measures.every((measure) => measure.cells.length === 0))) return;
+    stop();
+    setUndo({ score, text: "已清空乐谱" });
+    onChange({ numerator: score.numerator, denominator: score.denominator, lines: [blankLine()] });
+    setEdit({ line: 0, measure: 0 });
+    setFocus(null);
+  }
+
   function loadPreset(preset: Preset) {
     stop();
     setUndo({ score, text: `已载入「${preset.name}」` });
@@ -256,6 +265,7 @@ export function ScorePage(props: {
       <div className="text-row">
         <button onClick={() => setShowPresets((value) => !value)}>{showPresets ? "收起示例" : "示例"}</button>
         <button onClick={() => update((current) => ({ ...current, lines: [...current.lines, blankLine()] }))}>加一行</button>
+        <button className="danger" disabled={blank} onClick={clearScore} aria-label="清空整份乐谱">清空</button>
       </div>
       {line && (
         <div className="editor">

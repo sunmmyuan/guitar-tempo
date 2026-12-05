@@ -1121,6 +1121,8 @@ h2 {
   color: var(--brass-2);
 }
 .text-row button:disabled, .line-head button:disabled, .measure-head button:disabled { color: var(--faint); opacity: 0.6; }
+.text-row button.danger { color: var(--clay); }
+.text-row button.danger:disabled { color: var(--faint); }
 .line { display: flex; flex-direction: column; gap: 8px; }
 .line + .line { border-top: 1px solid var(--line); padding-top: 14px; }
 .dock {
