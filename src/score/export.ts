@@ -33,7 +33,7 @@ export async function downloadRhythm(
   denominator: number,
   kind: "png" | "pdf",
 ) {
-  await downloadLines(lines, (box, line) => renderRhythmLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER), kind, "琴房节奏");
+  await downloadLines(reflowForPrint(lines), (box, line) => renderRhythmLine(box, line, numerator, denominator, SCORE_INK, SCORE_PAPER), kind, "琴房节奏");
 }
 
 async function downloadLines(

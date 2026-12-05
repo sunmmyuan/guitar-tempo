@@ -101,6 +101,7 @@ export function RhythmPage(props: {
   const { lines, meter, playing } = props;
   const [cursor, setCursor] = useState<Position>(() => firstOpen(lines, measureSixteenths(meter.numerator, meter.denominator)));
   const [undo, setUndo] = useState<{ lines: ScoreLine[]; cursor: Position } | null>(null);
+  const [loop, setLoop] = useState(false);
   useWakeLock(playing);
 
   useEffect(() => {
@@ -178,11 +179,11 @@ export function RhythmPage(props: {
     setCursor({ line: 0, measure: 0 });
   }
 
-  function start() {
+  function start(withLoop = loop) {
     const built = buildSheetClicks(trimEmpty(lines), meter.bpm, meter.numerator, meter.denominator, meter.accents);
     if (!built.events.length) return;
     const count = buildBeatClicks(meter.bpm, meter.numerator, meter.denominator, meter.accents);
-    props.player.start(built.events, built.measureSec, count.events, count.measureSec);
+    props.player.start(built.events, built.measureSec, count.events, count.measureSec, [], !withLoop, props.onStop);
     props.onStart();
   }
 
@@ -218,6 +219,19 @@ export function RhythmPage(props: {
         <button className="play" disabled={!hasCells} onClick={() => { if (playing) stop(); else void resumeAudio().then(() => start()); }}>
           {playing ? "停止" : "播放"}
         </button>
+      </div>
+      <div className="transport-options">
+        <button
+          className={loop ? "toggle on" : "toggle"}
+          onClick={() => {
+            const next = !loop;
+            setLoop(next);
+            if (playing) start(next);
+          }}
+        >
+          循环
+        </button>
+        <span className="hint">默认放一遍；打开循环会反复播放。</span>
       </div>
 
       <div className="rhythm-palette" aria-label="节奏型">
