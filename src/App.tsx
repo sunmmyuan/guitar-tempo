@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPlayer, setOutput, type Player } from "./audio/engine";
 import { useEar } from "./audio/useEar";
+import { useWakeLock } from "./audio/wake";
 import { Shell, type TabId } from "./components/Shell";
 import { FretboardPage } from "./pages/FretboardPage";
 import { MetronomePage } from "./pages/MetronomePage";
@@ -12,14 +13,18 @@ import { loadState, saveState, type SavedState } from "./storage";
 
 const ScorePage = lazy(() => import("./pages/ScorePage").then((module) => ({ default: module.ScorePage })));
 
+type Playback = { source: "metro" | "score" | "changes"; label: string };
+
 export function App() {
   const [state, setState] = useState<SavedState>(() => loadState());
   const [tab, setTab] = useState<TabId>("metro");
   const [saveOpen, setSaveOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [playback, setPlayback] = useState<Playback | null>(null);
   const player = useRef<Player | null>(null);
   if (!player.current) player.current = createPlayer();
   const ear = useEar(tab === "fret" || tab === "tune");
+  useWakeLock(Boolean(playback));
 
   useEffect(() => {
     saveState(state);
@@ -30,9 +35,21 @@ export function App() {
   }, [state.metro.volume, state.metro.muted]);
 
   useEffect(() => {
-    player.current?.stop();
     setSaveOpen(false);
   }, [tab]);
+
+  useEffect(() => {
+    if (playback?.source === "changes" && tab !== "fret") stopPlayback();
+  }, [tab, playback]);
+
+  function startPlayback(source: Playback["source"], label: string) {
+    setPlayback({ source, label });
+  }
+
+  function stopPlayback() {
+    player.current?.stop();
+    setPlayback(null);
+  }
 
   async function saveScore(kind: "png" | "pdf") {
     setSaveOpen(false);
@@ -69,12 +86,21 @@ export function App() {
     setState((current) => ({ ...current, metro: { ...current.metro, bpm } }));
   }
 
+  const mini = playback && !(
+    (playback.source === "metro" && tab === "metro")
+    || (playback.source === "score" && tab === "score")
+    || (playback.source === "changes" && tab === "fret")
+  )
+    ? { label: playback.label, onStop: stopPlayback }
+    : undefined;
+
   return (
     <Shell
       tab={tab}
       onTab={setTab}
       status={ear.status}
       live={ear.live}
+      playback={mini}
       save={tab === "score" ? {
         open: saveOpen,
         busy: saving,
@@ -83,10 +109,31 @@ export function App() {
       } : undefined}
     >
       {tab === "tune" && <TunerPage ear={ear} />}
-      {tab === "metro" && <MetronomePage metro={state.metro} onChange={(metro) => setState((current) => ({ ...current, metro }))} onMeter={setMeter} onBpm={setBpm} player={player.current} />}
+      {tab === "metro" && (
+        <MetronomePage
+          metro={state.metro}
+          onChange={(metro) => setState((current) => ({ ...current, metro }))}
+          onMeter={setMeter}
+          onBpm={setBpm}
+          player={player.current}
+          playing={playback?.source === "metro"}
+          onStart={() => startPlayback("metro", "节拍器")}
+          onStop={stopPlayback}
+        />
+      )}
       {tab === "score" && (
         <Suspense fallback={<p className="hint">正在铺开谱纸…</p>}>
-          <ScorePage score={state.score} onChange={(score) => setState((current) => ({ ...current, score }))} metro={state.metro} onMeter={setMeter} onBpm={setBpm} player={player.current!} />
+          <ScorePage
+            score={state.score}
+            onChange={(score) => setState((current) => ({ ...current, score }))}
+            metro={state.metro}
+            onMeter={setMeter}
+            onBpm={setBpm}
+            player={player.current!}
+            playing={playback?.source === "score"}
+            onStart={() => startPlayback("score", "乐谱")}
+            onStop={stopPlayback}
+          />
         </Suspense>
       )}
       {tab === "fret" && (
@@ -96,6 +143,8 @@ export function App() {
           metro={state.metro}
           ear={ear}
           player={player.current}
+          onStart={() => startPlayback("changes", "换和弦练习")}
+          onStop={stopPlayback}
         />
       )}
     </Shell>

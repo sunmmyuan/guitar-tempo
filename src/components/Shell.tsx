@@ -61,6 +61,7 @@ export function Shell(props: {
     onToggle: () => void;
     onPick: (kind: "png" | "pdf") => void;
   };
+  playback?: { label: string; onStop: () => void };
   children: ReactNode;
 }) {
   return (
@@ -87,6 +88,13 @@ export function Shell(props: {
           )}
         </header>
         <main>{props.children}</main>
+        {props.playback && (
+          <div className="now-playing" role="status">
+            <span className="np-dot" aria-hidden="true" />
+            <span className="np-text">{props.playback.label} · 播放中</span>
+            <button className="np-stop" onClick={props.playback.onStop}>停止</button>
+          </div>
+        )}
         <nav className="nav">
           {(["tune", "metro", "score", "fret"] as const).map((id) => (
             <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)} aria-current={props.tab === id ? "page" : undefined}>

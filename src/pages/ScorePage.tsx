@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import type { Player } from "../audio/engine";
+import type { Player, ToneEvent } from "../audio/engine";
 import { resumeAudio } from "../audio/engine";
 import { useTapTempo } from "../audio/useTap";
 import { useWakeLock } from "../audio/wake";
@@ -22,7 +22,7 @@ import {
 } from "../model/rhythm";
 import { blankLine, blankNote, emptyNotes, MEASURES_PER_LINE, NOTE_TECHS, withTech, withoutTech, type NoteTech, type TechGroup, type ScoreCell, type ScoreLine, type ScoreNote, type ScoreState } from "../model/score";
 import { PRESETS, type Preset } from "../model/presets";
-import { STRING_LABELS } from "../model/theory";
+import { STRING_LABELS, midiAt } from "../model/theory";
 import { renderLine } from "../score/render";
 import type { MetroState } from "../storage";
 
@@ -94,15 +94,18 @@ export function ScorePage(props: {
   onBpm: (bpm: number) => void;
   onMeter: (numerator: number, denominator: number) => void;
   player: Player;
+  playing: boolean;
+  onStart: () => void;
+  onStop: () => void;
 }) {
-  const { score, onChange, metro, player } = props;
+  const { score, onChange, metro, player, playing } = props;
   const [draft, setDraft] = useState(String(metro.bpm));
   const [edit, setEdit] = useState<Spot>({ line: 0, measure: 0 });
   const [focus, setFocus] = useState<Focus | null>(null);
   const [undo, setUndo] = useState<{ score: ScoreState; text: string } | null>(null);
   const [showPresets, setShowPresets] = useState(true);
   const [rhythm, setRhythm] = useState<RhythmId>("quarter");
-  const [playing, setPlaying] = useState(false);
+  const [clickTrack, setClickTrack] = useState(false);
   const [, frame] = useState(0);
   useWakeLock(playing);
   const tap = useTapTempo((bpm) => {
@@ -122,7 +125,6 @@ export function ScorePage(props: {
   }, [score, onChange]);
 
   useEffect(() => setDraft(String(metro.bpm)), [metro.bpm]);
-  useEffect(() => () => player.stop(), [player]);
   useEffect(() => {
     if (!playing) return;
     let id = 0;
@@ -140,7 +142,7 @@ export function ScorePage(props: {
 
   function stop() {
     player.stop();
-    setPlaying(false);
+    props.onStop();
   }
 
   function loadPreset(preset: Preset) {
@@ -168,12 +170,13 @@ export function ScorePage(props: {
     return bpm;
   }
 
-  function start(bpm = metro.bpm) {
+  function start(bpm = metro.bpm, withClicks = clickTrack) {
     const built = buildScoreClicks(score, bpm, metro.accents);
-    if (!built.events.length) return;
+    const tones = buildScoreTones(score, bpm);
+    if (!built.events.length && !tones.length) return;
     const count = buildBeatClicks(bpm, score.numerator, score.denominator, metro.accents);
-    player.start(built.events, built.measureSec, count.events, count.measureSec);
-    setPlaying(true);
+    player.start(withClicks ? built.events : [], built.measureSec, count.events, count.measureSec, tones);
+    props.onStart();
   }
 
   function choose(next: Focus) {
@@ -432,6 +435,19 @@ export function ScorePage(props: {
               <small>测速</small>
             </button>
           </div>
+          <div className="transport-options">
+            <button
+              className={clickTrack ? "toggle on" : "toggle"}
+              onClick={() => {
+                const next = !clickTrack;
+                setClickTrack(next);
+                if (playing) start(metro.bpm, next);
+              }}
+            >
+              节拍声
+            </button>
+            <span className="hint">播放时会弹出你写下的音；也可以叠加节拍点击。</span>
+          </div>
         </div>
       </div>
       {undo && (
@@ -492,6 +508,37 @@ function buildScoreClicks(score: ScoreState, bpm: number, accents: Accent[]) {
     offset += bar * Math.max(1, line.measures.length);
   }
   return { events, measureSec: Math.max(0.05, offset) };
+}
+
+function buildScoreTones(score: ScoreState, bpm: number): ToneEvent[] {
+  const sixteenth = 60 / bpm / 4;
+  const bar = measureSixteenths(score.numerator, score.denominator) * sixteenth;
+  const tones: ToneEvent[] = [];
+  let lineOffset = 0;
+  for (const line of score.lines) {
+    line.measures.forEach((measure, measureIndex) => {
+      let cursor = 0;
+      for (const cell of measure.cells) {
+        const rhythm = rhythmById(cell.rhythm);
+        let noteIndex = 0;
+        for (const onset of rhythm.onsets) {
+          if (onset.rest) continue;
+          const note = cell.notes[noteIndex] ?? null;
+          noteIndex += 1;
+          if (!note || note.mute || note.fret == null) continue;
+          const at = cursor + onset.pos * rhythm.sixteenths;
+          tones.push({
+            offset: lineOffset + measureIndex * bar + at * sixteenth,
+            midi: midiAt(note.string, note.fret),
+            duration: onset.span * sixteenth,
+          });
+        }
+        cursor += rhythm.sixteenths;
+      }
+    });
+    lineOffset += bar * Math.max(1, line.measures.length);
+  }
+  return tones;
 }
 
 function buildLineClicks(line: ScoreLine, bpm: number, numerator: number, denominator: number, accents: Accent[]) {

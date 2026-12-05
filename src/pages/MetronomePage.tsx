@@ -31,13 +31,15 @@ export function MetronomePage(props: {
   onMeter: (numerator: number, denominator: number) => void;
   onBpm: (bpm: number) => void;
   player: Player;
+  playing: boolean;
+  onStart: () => void;
+  onStop: () => void;
 }) {
-  const { metro, onChange, player } = props;
+  const { metro, onChange, player, playing } = props;
   const [draft, setDraft] = useState(String(metro.bpm));
   const [chosen, setChosen] = useState<RhythmId>("quarter");
   const [selected, setSelected] = useState<number | null>(null);
   const [undo, setUndo] = useState<{ cells: RhythmId[]; text: string } | null>(null);
-  const [playing, setPlaying] = useState(false);
   const [, frame] = useState(0);
   useWakeLock(playing);
   const tap = useTapTempo((bpm) => {
@@ -130,12 +132,12 @@ export function MetronomePage(props: {
   function start(bpm = metro.bpm) {
     const built = buildCustomClicks(metro.cells, bpm, metro.numerator, metro.denominator, metro.accents);
     player.start(built.events, built.measureSec);
-    setPlaying(true);
+    props.onStart();
   }
 
   function stop() {
     player.stop();
-    setPlaying(false);
+    props.onStop();
   }
 
   function setMeter(numerator: number, denominator: number) {

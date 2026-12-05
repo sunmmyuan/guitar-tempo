@@ -50,6 +50,8 @@ export function FretboardPage(props: {
   metro: MetroState;
   ear: Ear;
   player: Player;
+  onStart: () => void;
+  onStop: () => void;
 }) {
   const { fret, onFret, ear } = props;
   const [focus, setFocus] = useState<number | null>(null);
@@ -115,12 +117,10 @@ export function FretboardPage(props: {
   }, [ear.live, fret.mode, nameQ, earQ, techQ]);
 
   useEffect(() => {
-    if (!running) {
-      props.player.stop();
-      return;
-    }
+    if (!running) return;
     const built = buildBeatClicks(props.metro.bpm, props.metro.numerator, props.metro.denominator, props.metro.accents);
     props.player.start(built.events, built.measureSec, built.events, built.measureSec);
+    props.onStart();
     measureRef.current = 0;
     matched.current = false;
     setMeasure(0);
@@ -483,8 +483,12 @@ export function FretboardPage(props: {
               className="play"
               disabled={picked.length !== 2 && picked.length !== 4}
               onClick={() => {
-                if (running) setRunning(false);
-                else void resumeAudio().then(() => ear.start().then(() => setRunning(true)));
+                if (running) {
+                  setRunning(false);
+                  props.onStop();
+                } else {
+                  void resumeAudio().then(() => ear.start().then(() => setRunning(true)));
+                }
               }}
             >
               {running ? "停止" : "开始"}

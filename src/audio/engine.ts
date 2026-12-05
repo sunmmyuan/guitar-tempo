@@ -86,15 +86,49 @@ function scheduleClick(audio: AudioContext, when: number, kind: ClickKind): Audi
   return source;
 }
 
+export type ToneEvent = {
+  offset: number;
+  midi: number;
+  duration: number;
+};
+
 export type Player = {
   playing: boolean;
   measureSec: number;
   /** Audio-clock time when the first musical measure begins (count-in comes before it). */
   musicStart: number;
-  start: (events: ClickEvent[], measureSec: number, countIn?: ClickEvent[], countInSec?: number) => void;
+  start: (events: ClickEvent[], measureSec: number, countIn?: ClickEvent[], countInSec?: number, tones?: ToneEvent[]) => void;
   stop: () => void;
   playhead: () => number | null;
 };
+
+function scheduleTone(
+  audio: AudioContext,
+  when: number,
+  midi: number,
+  seconds: number,
+  register: Set<OscillatorNode>,
+) {
+  const frequency = 440 * 2 ** ((midi - 69) / 12);
+  const hold = Math.max(0.12, seconds);
+  const voice = audio.createGain();
+  voice.gain.setValueAtTime(0.0001, when);
+  voice.gain.exponentialRampToValueAtTime(0.2, when + 0.015);
+  voice.gain.exponentialRampToValueAtTime(0.0001, when + hold);
+  voice.connect(outputNode(audio));
+  [1, 2, 3].forEach((harmonic, index) => {
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = "sine";
+    osc.frequency.value = frequency * harmonic;
+    gain.gain.value = [0.7, 0.2, 0.08][index] ?? 0.05;
+    osc.connect(gain).connect(voice);
+    osc.start(when);
+    osc.stop(when + hold + 0.05);
+    register.add(osc);
+    osc.onended = () => register.delete(osc);
+  });
+}
 
 export function createPlayer(): Player {
   let playing = false;
@@ -103,9 +137,11 @@ export function createPlayer(): Player {
   let musicStart = 0;
   let measureSec = 1;
   let events: ClickEvent[] = [];
+  let tones: ToneEvent[] = [];
   let intro: ClickEvent[] = [];
   let nextLoop = 0;
   const live = new Set<AudioBufferSourceNode>();
+  const liveTones = new Set<OscillatorNode>();
 
   const player: Player = {
     get playing() {
@@ -117,11 +153,12 @@ export function createPlayer(): Player {
     get musicStart() {
       return musicStart;
     },
-    start(nextEvents, nextMeasure, countIn = [], countInSec = nextMeasure) {
+    start(nextEvents, nextMeasure, countIn = [], countInSec = nextMeasure, nextTones = []) {
       const audio = getAudio();
       player.stop();
       playing = true;
       events = nextEvents;
+      tones = nextTones;
       intro = countIn;
       measureSec = Math.max(0.05, nextMeasure);
       startAt = audio.currentTime + 0.08;
@@ -153,6 +190,11 @@ export function createPlayer(): Player {
             live.add(source);
             source.onended = () => live.delete(source);
           }
+          for (const tone of tones) {
+            const when = loopStart + tone.offset;
+            if (when < now) continue;
+            scheduleTone(context, when, tone.midi, tone.duration, liveTones);
+          }
           nextLoop += 1;
         }
         timer = window.setTimeout(pump, 50);
@@ -179,6 +221,15 @@ export function createPlayer(): Player {
         }
       }
       live.clear();
+      for (const osc of liveTones) {
+        osc.onended = null;
+        try {
+          osc.stop();
+        } catch {
+          // already stopped
+        }
+      }
+      liveTones.clear();
     },
     playhead() {
       if (!playing || !context) return null;
