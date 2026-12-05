@@ -343,15 +343,16 @@ function drawRhythmMeasure(
   const voice = new Voice({ num_beats: numerator, beat_value: denominator }).setMode(Voice.Mode.SOFT);
   voice.addTickables(drawn.map((item) => item.stave));
   new Formatter().joinVoices([voice]).format([voice], width - (lead ? 78 : 18));
-  voice.draw(context, stave);
 
+  // Build beams before drawing the voice so VexFlow suppresses each note's own flag.
+  const beams: Beam[] = [];
   let run: StaveNote[] = [];
   let runTuplet = false;
   const flush = () => {
     if (run.length >= 2) {
       const beam = new Beam(run);
       beam.setStyle(inkStyle(ink));
-      beam.setContext(context).draw();
+      beams.push(beam);
     }
     run = [];
     runTuplet = false;
@@ -371,6 +372,9 @@ function drawRhythmMeasure(
     }
   }
   flush();
+
+  voice.draw(context, stave);
+  for (const beam of beams) beam.setContext(context).draw();
   const groups = rhythmGroups(drawn);
   for (const group of groups.values()) {
     const notes = group.filter((item) => item.tuplet).map((item) => item.stave);

@@ -1,4 +1,7 @@
-const CACHE = "qinfang-v3";
+// The registration URL carries a per-build id, so every deploy gets a fresh
+// worker, a fresh cache, and a cache-busted page load.
+const VERSION = new URL(self.location.href).searchParams.get("v") || "v4";
+const CACHE = `qinfang-${VERSION}`;
 const SCOPE = self.registration.scope;
 const INDEX = new URL("./", SCOPE).href;
 const CORE = [
