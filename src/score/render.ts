@@ -16,7 +16,6 @@ import {
   Tuplet,
   Vibrato,
   Voice,
-  type StemmableNote,
 } from "vexflow";
 import { measureSixteenths, restTokens, rhythmById, type Onset } from "../model/rhythm";
 import type { NoteTech, ScoreLine, ScoreMeasure, ScoreNote } from "../model/score";
@@ -36,11 +35,14 @@ type Drawn = {
   stave: StaveNote;
   tab: TabNote;
   rest: boolean;
-  beamable: boolean;
   tuplet: boolean;
   techs: NoteTech[];
   cell: number;
   note: number;
+  /** Start position inside the measure, in sixteenth notes. */
+  start: number;
+  /** Written length in sixteenth notes. */
+  span: number;
 };
 
 function pair(note: ScoreNote | null, onset: Onset, ink: string): Drawn {
@@ -75,11 +77,12 @@ function pair(note: ScoreNote | null, onset: Onset, ink: string): Drawn {
     stave,
     tab,
     rest,
-    beamable: !rest && onset.span < 4,
     tuplet: Boolean(onset.tuplet) && !rest,
     techs,
     cell: -1,
     note: -1,
+    start: 0,
+    span: onset.span,
   };
 }
 
@@ -118,7 +121,7 @@ function paintTechs(tab: TabNote, techs: NoteTech[], ink: string) {
 
 function notesFor(measure: ScoreMeasure, numerator: number, denominator: number, ink: string) {
   const drawn: Drawn[] = [];
-  let used = 0;
+  let cursor = 0;
   measure.cells.forEach((cell, cellIndex) => {
     const rhythm = rhythmById(cell.rhythm);
     let noteIndex = 0;
@@ -128,12 +131,17 @@ function notesFor(measure: ScoreMeasure, numerator: number, denominator: number,
       const built = pair(source, onset, ink);
       built.cell = cellIndex;
       built.note = note;
+      built.start = cursor + onset.pos * rhythm.sixteenths;
       drawn.push(built);
     }
-    used += rhythm.sixteenths;
+    cursor += rhythm.sixteenths;
   });
-  for (const token of restTokens(Math.max(0, measureSixteenths(numerator, denominator) - used))) {
-    drawn.push(pair(null, { pos: 0, span: 4, rest: true, vex: token }, ink));
+  let restStart = cursor;
+  for (const token of restTokens(Math.max(0, measureSixteenths(numerator, denominator) - cursor))) {
+    const built = pair(null, { pos: 0, span: 4, rest: true, vex: token }, ink);
+    built.start = restStart;
+    restStart += 4;
+    drawn.push(built);
   }
   return drawn;
 }
@@ -158,35 +166,60 @@ function tupletsFor(drawn: Drawn[]): Tuplet[] {
   return tuplets;
 }
 
-function beamsFor(drawn: Drawn[], ink: string): Beam[] {
-  const beams: Beam[] = [];
-  let run: StemmableNote[] = [];
-  let runTuplet = false;
+/** Beam groups follow the meter: one quarter in simple 4/4, a dotted beat in 6/8. */
+function beamGroupSize(numerator: number, denominator: number): number {
+  if (denominator === 2) return 8;
+  if (denominator === 4) return 4;
+  if (denominator === 8) return numerator % 3 === 0 ? 6 : 4;
+  if (denominator === 16) return numerator % 3 === 0 ? 3 : 2;
+  return 4;
+}
+
+type Beamable = {
+  stave: StaveNote;
+  start: number;
+  span: number;
+  rest: boolean;
+  tuplet: boolean;
+};
+
+function beamRuns<T extends Beamable>(items: T[], numerator: number, denominator: number): StaveNote[][] {
+  const size = beamGroupSize(numerator, denominator);
+  const runs: StaveNote[][] = [];
+  let current: StaveNote[] = [];
+  let group = -1;
+  let tuplet = false;
+  let end = -1;
   const flush = () => {
-    if (run.length >= 2) {
-      const beam = new Beam(run);
-      beam.setStyle(inkStyle(ink));
-      beams.push(beam);
-    }
-    run = [];
-    runTuplet = false;
+    if (current.length >= 2) runs.push(current);
+    current = [];
   };
-  for (const item of drawn) {
-    if (!item.beamable) {
+  for (const item of items) {
+    if (item.rest || item.span >= 4) {
       flush();
+      group = -1;
+      end = item.start + item.span;
       continue;
     }
-    if (item.tuplet) {
-      if (!runTuplet) flush();
-      run.push(item.stave);
-      runTuplet = true;
-    } else {
-      if (runTuplet) flush();
-      run.push(item.stave);
+    const index = Math.floor((item.start + 1e-6) / size);
+    if (current.length && (index !== group || item.tuplet !== tuplet || item.start > end + 1e-6)) flush();
+    if (!current.length) {
+      group = index;
+      tuplet = item.tuplet;
     }
+    current.push(item.stave);
+    end = item.start + item.span;
   }
   flush();
-  return beams;
+  return runs;
+}
+
+function beamsFor(drawn: Drawn[], ink: string, numerator: number, denominator: number): Beam[] {
+  return beamRuns(drawn, numerator, denominator).map((run) => {
+    const beam = new Beam(run);
+    beam.setStyle(inkStyle(ink));
+    return beam;
+  });
 }
 
 function drawLinks(context: ReturnType<Renderer["getContext"]>, drawn: Drawn[], ink: string) {
@@ -268,7 +301,7 @@ function drawMeasure(
   voice.addTickables(drawn.map((item) => item.stave));
   tabVoice.addTickables(drawn.map((item) => item.tab));
   new Formatter().joinVoices([voice, tabVoice]).format([voice, tabVoice], width - (lead ? 78 : 18));
-  const beams = beamsFor(drawn, ink);
+  const beams = beamsFor(drawn, ink, numerator, denominator);
   voice.draw(context, stave);
   tabVoice.draw(context, tab);
   tagHits(drawn, measureIndex);
@@ -283,6 +316,7 @@ type RhythmDrawn = {
   span: number;
   tuplet: boolean;
   cell: number;
+  start: number;
 };
 
 function rhythmPair(onset: Onset, ink: string): RhythmDrawn {
@@ -293,23 +327,28 @@ function rhythmPair(onset: Onset, ink: string): RhythmDrawn {
   });
   stave.setStemDirection(Stem.UP);
   stave.setStyle(inkStyle(ink));
-  return { stave, rest: onset.rest, span: onset.span, tuplet: Boolean(onset.tuplet) && !onset.rest, cell: -1 };
+  return { stave, rest: onset.rest, span: onset.span, tuplet: Boolean(onset.tuplet) && !onset.rest, cell: -1, start: 0 };
 }
 
 function rhythmNotesFor(measure: ScoreMeasure, numerator: number, denominator: number, ink: string): RhythmDrawn[] {
   const drawn: RhythmDrawn[] = [];
-  let used = 0;
+  let cursor = 0;
   measure.cells.forEach((cell, cellIndex) => {
     const rhythm = rhythmById(cell.rhythm);
     for (const onset of rhythm.onsets) {
       const item = rhythmPair(onset, ink);
       item.cell = cellIndex;
+      item.start = cursor + onset.pos * rhythm.sixteenths;
       drawn.push(item);
     }
-    used += rhythm.sixteenths;
+    cursor += rhythm.sixteenths;
   });
-  for (const token of restTokens(Math.max(0, measureSixteenths(numerator, denominator) - used))) {
-    drawn.push(rhythmPair({ pos: 0, span: 4, rest: true, vex: token }, ink));
+  let restStart = cursor;
+  for (const token of restTokens(Math.max(0, measureSixteenths(numerator, denominator) - cursor))) {
+    const item = rhythmPair({ pos: 0, span: 4, rest: true, vex: token }, ink);
+    item.start = restStart;
+    restStart += 4;
+    drawn.push(item);
   }
   return drawn;
 }
@@ -345,33 +384,11 @@ function drawRhythmMeasure(
   new Formatter().joinVoices([voice]).format([voice], width - (lead ? 78 : 18));
 
   // Build beams before drawing the voice so VexFlow suppresses each note's own flag.
-  const beams: Beam[] = [];
-  let run: StaveNote[] = [];
-  let runTuplet = false;
-  const flush = () => {
-    if (run.length >= 2) {
-      const beam = new Beam(run);
-      beam.setStyle(inkStyle(ink));
-      beams.push(beam);
-    }
-    run = [];
-    runTuplet = false;
-  };
-  for (const item of drawn) {
-    if (item.rest || item.span >= 4) {
-      flush();
-      continue;
-    }
-    if (item.tuplet) {
-      if (!runTuplet) flush();
-      run.push(item.stave);
-      runTuplet = true;
-    } else {
-      if (runTuplet) flush();
-      run.push(item.stave);
-    }
-  }
-  flush();
+  const beams = beamRuns(drawn, numerator, denominator).map((run) => {
+    const beam = new Beam(run);
+    beam.setStyle(inkStyle(ink));
+    return beam;
+  });
 
   voice.draw(context, stave);
   for (const beam of beams) beam.setContext(context).draw();
