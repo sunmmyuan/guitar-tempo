@@ -44,6 +44,7 @@ export function ImportPage() {
         layoutMode: alphaTab.LayoutMode.Horizontal,
         scale: 1.25,
         stretchForce: 1,
+        staveProfile: alphaTab.StaveProfile.ScoreTab,
       },
       player: {
         playerMode: alphaTab.PlayerMode.EnabledAutomatic,
