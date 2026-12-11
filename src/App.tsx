@@ -13,6 +13,7 @@ import { downloadRhythm, downloadScore } from "./score/export";
 import { loadState, saveState, type SavedState } from "./storage";
 
 const ScorePage = lazy(() => import("./pages/ScorePage").then((module) => ({ default: module.ScorePage })));
+const ImportPage = lazy(() => import("./pages/ImportPage").then((module) => ({ default: module.ImportPage })));
 
 type Playback = { source: "metro" | "score" | "rhythm" | "changes"; label: string };
 
@@ -37,6 +38,7 @@ export function App() {
 
   useEffect(() => {
     setSaveOpen(false);
+    if (tab === "import") stopPlayback();
   }, [tab]);
 
   useEffect(() => {
@@ -119,7 +121,7 @@ export function App() {
       status={ear.status}
       live={ear.live}
       playback={mini}
-      back={tab === "rhythm" ? () => setTab("metro") : undefined}
+      back={tab === "rhythm" ? () => setTab("metro") : tab === "import" ? () => setTab("score") : undefined}
       save={tab === "score" ? {
         open: saveOpen,
         busy: saving,
@@ -169,7 +171,13 @@ export function App() {
             playing={playback?.source === "score"}
             onStart={() => startPlayback("score", "乐谱")}
             onStop={stopPlayback}
+            onOpenImport={() => setTab("import")}
           />
+        </Suspense>
+      )}
+      {tab === "import" && (
+        <Suspense fallback={<p className="hint">正在准备谱面查看器…</p>}>
+          <ImportPage />
         </Suspense>
       )}
       {tab === "fret" && (

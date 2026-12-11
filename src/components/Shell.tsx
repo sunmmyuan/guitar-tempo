@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { HzNote } from "../model/theory";
 import type { EarStatus } from "../audio/useEar";
 
-export type TabId = "tune" | "metro" | "score" | "fret" | "rhythm";
+export type TabId = "tune" | "metro" | "score" | "fret" | "rhythm" | "import";
 
 function TabIcon(props: { id: TabId }) {
   if (props.id === "tune") {
@@ -99,7 +99,7 @@ export function Shell(props: {
             <button className="np-stop" onClick={props.playback.onStop}>停止</button>
           </div>
         )}
-        {props.tab !== "rhythm" && (
+        {props.tab !== "rhythm" && props.tab !== "import" && (
           <nav className="nav">
             {(["tune", "metro", "score", "fret"] as const).map((id) => (
               <button key={id} className={props.tab === id ? "on" : ""} onClick={() => props.onTab(id)} aria-current={props.tab === id ? "page" : undefined}>

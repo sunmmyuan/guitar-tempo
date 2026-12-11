@@ -97,6 +97,7 @@ export function ScorePage(props: {
   playing: boolean;
   onStart: () => void;
   onStop: () => void;
+  onOpenImport: () => void;
 }) {
   const { score, onChange, metro, player, playing } = props;
   const [draft, setDraft] = useState(String(metro.bpm));
@@ -264,6 +265,7 @@ export function ScorePage(props: {
         </div>
       )}
       <div className="text-row">
+        <button onClick={props.onOpenImport}>导入</button>
         <button onClick={() => setShowPresets((value) => !value)}>{showPresets ? "收起示例" : "示例"}</button>
         <button onClick={() => update((current) => ({ ...current, lines: [...current.lines, blankLine()] }))}>加一行</button>
         <button className="danger" disabled={blank} onClick={clearScore} aria-label="清空整份乐谱">清空</button>

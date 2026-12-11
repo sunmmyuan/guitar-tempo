@@ -774,6 +774,81 @@ h2 {
 .rhythm-palette button:disabled { opacity: 0.28; }
 .rhythm-palette .rhythm-mark { height: 38px; }
 .rhythm-palette span { font-size: 10px; line-height: 1; color: var(--muted); }
+.import-page { gap: 14px; }
+.import-intro { display: flex; flex-direction: column; gap: 10px; }
+.import-pick-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.import-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 18px;
+  cursor: pointer;
+}
+.import-pick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.import-pick.is-disabled { opacity: 0.5; pointer-events: none; }
+.import-file {
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+.import-sheet-wrap { position: relative; }
+.import-sheet {
+  min-height: 220px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+  overflow-x: auto;
+}
+.import-empty {
+  margin: 0;
+  padding: 30px 16px;
+  border: 1px dashed rgba(196, 165, 116, 0.42);
+  border-radius: 16px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 14px;
+}
+.import-player { display: flex; align-items: center; gap: 10px; }
+.import-player .play { flex: 0 0 88px; min-height: 48px; }
+.import-player .toggle {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+}
+.import-progress {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--field);
+  overflow: hidden;
+}
+.import-progress span {
+  display: block;
+  height: 100%;
+  background: var(--brass);
+  transition: width 120ms linear;
+}
+.import-time {
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.import-title { margin: 0; color: var(--muted); font-size: 14px; }
 .tune-page { gap: 16px; }
 .tune-hero {
   display: flex;
