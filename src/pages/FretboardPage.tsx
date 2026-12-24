@@ -5,7 +5,7 @@ import { getAudio } from "../audio/engine";
 import { useWakeLock } from "../audio/wake";
 import { ChordCard, Fretboard, StringLane, type NeckDot } from "../components/Fretboard";
 import { minorRootPc, naturalMinorDots, naturalShiftRange, pentatonicDots, shiftRange } from "../model/boxes";
-import { CAGED, CHORD_GROUPS, CHORD_QUALITIES, CHORD_ROOTS, chordFor, chordMidis, fingeringText, judgeChord, lessonById, maxPosition, pcNames, shapeAt, type ChordQualityId, type ChordShape, type LessonChord } from "../model/chords";
+import { CAGED, CHORD_GROUPS, CHORD_QUALITIES, CHORD_ROOTS, chordById, chordFor, chordMidis, fingeringText, judgeChord, lessonById, maxPosition, pcNames, shapeAt, type ChordQualityId, type ChordShape, type LessonChord } from "../model/chords";
 import { PROGRESSIONS, keyName, progressionById, progressionChords } from "../model/progressions";
 import { buildBeatClicks, measureSixteenths, type ClickEvent } from "../model/rhythm";
 import {
@@ -27,6 +27,8 @@ type TechKind = "bend" | "hammer" | "pull" | "slide";
 type TechQuestion = { kind: TechKind; string: number; from: number; to: number; since: number; done: boolean };
 type NameQuestion = { midi: number; since: number; done: boolean };
 type EarQuestion = { midi: number; since: number; revealed: boolean; done: boolean };
+
+const DEFAULT_CUSTOM = ["C", "G", "Am", "F"];
 
 const MODES: { id: FretState["mode"]; label: string; help: string }[] = [
   { id: "view", label: "查看", help: "用来看：亮出音阶，或点一个音，看它在整把琴上的位置。" },
@@ -64,7 +66,7 @@ export function FretboardPage(props: {
   const [chordRoot, setChordRoot] = useState(0);
   const [chordQuality, setChordQuality] = useState<ChordQualityId>("major");
   const [covered, setCovered] = useState(false);
-  const [place, setPlace] = useState<"lesson" | "shape" | "progress">("lesson");
+  const [place, setPlace] = useState<"lesson" | "shape" | "progress" | "custom">("lesson");
   const [progRoot, setProgRoot] = useState(0);
   const [progId, setProgId] = useState("pop");
   const [progFocus, setProgFocus] = useState(0);
@@ -97,14 +99,20 @@ export function FretboardPage(props: {
   binsRef.current = ear.bins;
 
   const progression = progressionById(progId);
-  const baseProgChords = progressionChords(progRoot, progression);
-  const progChords = progLast
+  const customIds = fret.custom ?? DEFAULT_CUSTOM;
+  const baseProgChords = place === "custom"
+    ? customIds.map((id) => chordById(id)).filter((chord): chord is LessonChord => Boolean(chord))
+    : progressionChords(progRoot, progression);
+  const progChords = place === "progress" && progLast
     ? baseProgChords.map((chord, index) => (index === baseProgChords.length - 1 ? lessonById(progLast) : chord))
     : baseProgChords;
   const progBarSec = Math.max(0.2, (60 / props.metro.bpm / 4) * measureSixteenths(props.metro.numerator, props.metro.denominator));
-  const progActiveIndex = Math.min(progChords.length - 1, progPlaying ? progIndex : progFocus);
-  const progActiveChord = progChords[progActiveIndex] ?? progChords[0];
+  const safeProgFocus = Math.min(Math.max(0, progFocus), Math.max(0, progChords.length - 1));
+  const progActiveIndex = progChords.length ? Math.min(progChords.length - 1, progPlaying ? progIndex : safeProgFocus) : 0;
+  const progActiveChord = progChords[progActiveIndex];
   const baseLastChord = baseProgChords[baseProgChords.length - 1];
+  const customDraft = chordFor(chordRoot, chordQuality);
+  const customLastId = customIds[customIds.length - 1] ?? "";
 
   useEffect(() => {
     const history = ear.history.current;
@@ -177,6 +185,12 @@ export function FretboardPage(props: {
 
   useEffect(() => {
     if (!progPlaying) return;
+    if (!progChords.length) {
+      setProgPlaying(false);
+      props.player.stop();
+      props.onStop();
+      return;
+    }
     const totalSec = progBarSec * progChords.length;
     const tones: ToneEvent[] = [];
     progChords.forEach((chord, index) => {
@@ -200,7 +214,7 @@ export function FretboardPage(props: {
       setRevealed(true);
       props.onStop();
     });
-    props.onStart("和弦进行");
+    props.onStart(place === "custom" ? "自选和弦" : "和弦进行");
     let frame = 0;
     const tick = () => {
       const head = props.player.playhead();
@@ -209,7 +223,7 @@ export function FretboardPage(props: {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [progPlaying, progRun, progRoot, progId, progLast, progLoop, props.metro, props.player]);
+  }, [progPlaying, progRun, progRoot, progId, progLast, progLoop, place, fret.custom, props.metro, props.player]);
 
   function chordSound(chord: { frets: (number | null)[] }) {
     void resumeAudio().then(() => playStrum(chordMidis(chord.frets)));
@@ -234,6 +248,50 @@ export function FretboardPage(props: {
       setRevealed(!next);
       return next;
     });
+  }
+
+  function updateCustom(next: string[]) {
+    onFret({ ...fret, custom: next });
+    setRevealed(!blind);
+  }
+
+  function addCustom(id: string) {
+    if (customIds.length >= 16) return;
+    updateCustom([...customIds, id]);
+    setProgFocus(customIds.length);
+  }
+
+  function replaceCustom(id: string) {
+    if (!customIds.length) return;
+    const next = customIds.slice();
+    next[safeProgFocus] = id;
+    updateCustom(next);
+  }
+
+  function removeCustom() {
+    if (!customIds.length) return;
+    const next = customIds.filter((_, index) => index !== safeProgFocus);
+    updateCustom(next);
+    setProgFocus(Math.max(0, Math.min(next.length - 1, safeProgFocus)));
+  }
+
+  function clearCustom() {
+    if (!customIds.length) return;
+    updateCustom([]);
+    setProgFocus(0);
+  }
+
+  function changeCustomLast(id: string) {
+    if (!customIds.length) return;
+    const next = customIds.slice();
+    next[next.length - 1] = id;
+    updateCustom(next);
+  }
+
+  function focusChip(index: number, chord: LessonChord | undefined) {
+    setProgFocus(index);
+    if (chord?.rootPc != null) setChordRoot(chord.rootPc);
+    if (chord?.quality) setChordQuality(chord.quality);
   }
 
   const heard = ear.live?.inTune ? positionsOf((midi) => pitchClass(midi) === pitchClass(ear.live!.midi)).map((dot) => ({ string: dot.string, fret: dot.fret })) : [];
@@ -498,8 +556,10 @@ export function FretboardPage(props: {
       {fret.mode === "chord" && (
         <>
           <div className="fret-stage">
-            {place === "progress" ? (
-              blind && !revealed ? <p className="ask-name">？</p> : (
+            {place === "progress" || place === "custom" ? (
+              !progActiveChord ? (
+                <p className="hint">还没有和弦。在下面选根音和类型，点「加入」。</p>
+              ) : blind && !revealed ? <p className="ask-name">？</p> : (
                 <>
                   <ChordCard name={progActiveChord.name} frets={progActiveChord.frets} fingers={progActiveChord.fingers} barre={progActiveChord.barre} />
                   <ChordCaption chord={progActiveChord} />
@@ -539,15 +599,39 @@ export function FretboardPage(props: {
                 </p>
               </>
             )}
+            {place === "custom" && progChords.length > 0 && (
+              <>
+                <div className="prog-chips" role="list">
+                  {progChords.map((chord, index) => {
+                    const hidden = blind && !revealed;
+                    return (
+                      <button
+                        key={`${customIds[index]}-${index}`}
+                        className={index === progActiveIndex ? "prog-chip on" : "prog-chip"}
+                        onClick={() => focusChip(index, chord)}
+                        aria-label={hidden ? `第 ${index + 1} 个和弦（盲听中）` : `第 ${index + 1} 个 ${chord.name}`}
+                      >
+                        <small>{index + 1}</small>
+                        <strong>{hidden ? "？" : chord.name}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="chord-tones">
+                  组成音 {blind && !revealed ? "？" : pcNames(progActiveChord.pcs)} · {progLoop ? "循环" : "放一遍停在末和弦"}
+                </p>
+              </>
+            )}
           </div>
           <div className="fret-dock">
             <div className="dock-row">
               <label className="field">
                 <span>方式</span>
                 <div className="seg" aria-label="和弦方式">
-                  <button className={place === "lesson" ? "on" : ""} onClick={() => { setPlace("lesson"); if (progPlaying) stopProgress(); }}>常用</button>
-                  <button className={place === "progress" ? "on" : ""} onClick={() => setPlace("progress")}>进行</button>
-                  <button className={place === "shape" ? "on" : ""} onClick={() => { setPlace("shape"); if (progPlaying) stopProgress(); }}>换把位</button>
+                  <button className={place === "lesson" ? "on" : ""} onClick={() => { if (progPlaying) stopProgress(); setPlace("lesson"); }}>常用</button>
+                  <button className={place === "progress" ? "on" : ""} onClick={() => { if (progPlaying) stopProgress(); setPlace("progress"); setProgFocus(0); }}>进行</button>
+                  <button className={place === "custom" ? "on" : ""} onClick={() => { if (progPlaying) stopProgress(); setPlace("custom"); setProgFocus(0); }}>自选</button>
+                  <button className={place === "shape" ? "on" : ""} onClick={() => { if (progPlaying) stopProgress(); setPlace("shape"); }}>换把位</button>
                 </div>
               </label>
               {place === "shape" && (
@@ -559,8 +643,9 @@ export function FretboardPage(props: {
                 </label>
               )}
             </div>
-            {place === "progress" ? (
+            {place === "progress" || place === "custom" ? (
               <>
+                {place === "progress" ? (
                 <div className="dock-row">
                   <label className="field">
                     <span>调性</span>
@@ -575,37 +660,78 @@ export function FretboardPage(props: {
                     </select>
                   </label>
                 </div>
+                ) : (
+                  <>
+                    <div className="dock-row">
+                      <label className="field">
+                        <span>根音</span>
+                        <select aria-label="自选根音" value={chordRoot} onChange={(event) => setChordRoot(Number(event.target.value))}>
+                          {CHORD_ROOTS.map((name, index) => <option key={name} value={index}>{name}</option>)}
+                        </select>
+                      </label>
+                      <label className="field">
+                        <span>类型</span>
+                        <select aria-label="自选类型" value={chordQuality} onChange={(event) => setChordQuality(event.target.value as ChordQualityId)}>
+                          {CHORD_QUALITIES.map((quality) => (
+                            <option key={quality.id} value={quality.id}>{quality.label}{quality.suffix ? `（${quality.suffix}）` : ""}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="dock-row">
+                      <button className="toggle" disabled={customIds.length >= 16} onClick={() => addCustom(customDraft.id)}>加入 {customDraft.name}</button>
+                      <button className="toggle" disabled={!customIds.length} onClick={() => replaceCustom(customDraft.id)}>替换选中</button>
+                      <button className="toggle" disabled={!customIds.length} onClick={removeCustom}>移除</button>
+                      <button className="toggle" disabled={!customIds.length} onClick={clearCustom}>清空</button>
+                    </div>
+                  </>
+                )}
                 <div className="dock-row">
                   <label className="field">
                     <span>只换末和弦</span>
-                    <select aria-label="只换末和弦" value={progLast} onChange={(event) => { setProgLast(event.target.value); setRevealed(!blind); }}>
-                      <option value="">按进行（{baseLastChord.name}）</option>
-                      {CHORD_GROUPS.map((group) => (
-                        <optgroup key={group.label} label={group.label}>
-                          {group.chords.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                        </optgroup>
-                      ))}
-                    </select>
+                    {place === "progress" ? (
+                      <select aria-label="只换末和弦" value={progLast} onChange={(event) => { setProgLast(event.target.value); setRevealed(!blind); }}>
+                        <option value="">按进行（{baseLastChord.name}）</option>
+                        {CHORD_GROUPS.map((group) => (
+                          <optgroup key={group.label} label={group.label}>
+                            {group.chords.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                          </optgroup>
+                        ))}
+                      </select>
+                    ) : (
+                      <select aria-label="只换末和弦" value={customLastId} disabled={!customIds.length} onChange={(event) => changeCustomLast(event.target.value)}>
+                        {CHORD_GROUPS.map((group) => (
+                          <optgroup key={group.label} label={group.label}>
+                            {group.chords.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                          </optgroup>
+                        ))}
+                      </select>
+                    )}
                   </label>
                 </div>
                 <div className="dock-row">
-                  <button className="toggle" onClick={() => chordSound(progActiveChord)}>听一下</button>
+                  <button className="toggle" disabled={!progActiveChord} onClick={() => progActiveChord && chordSound(progActiveChord)}>听一下</button>
                   <button className={blind ? "toggle on" : "toggle"} onClick={toggleBlind}>盲听</button>
                   {blind && !revealed && <button className="toggle" onClick={() => setRevealed(true)}>揭晓</button>}
                   <button className={progLoop ? "toggle on" : "toggle"} onClick={() => setProgLoop((value) => !value)}>循环</button>
                 </div>
                 <div className="dock-row">
-                  <button className="play" onClick={() => { if (progPlaying) stopProgress(); else startProgress(); }}>
+                  <button className="play" disabled={!progChords.length} onClick={() => { if (progPlaying) stopProgress(); else startProgress(); }}>
                     {progPlaying ? "停止" : "播放"}
                   </button>
                   <button
                     className="toggle"
+                    disabled={!progChords.length}
                     onClick={() => { setRevealed(!blind); setProgIndex(0); setProgPlaying(true); setProgRun((value) => value + 1); }}
                   >
                     原速重听
                   </button>
                 </div>
-                <p className="hint">{progression.hint} · {keyName(progRoot)} 调 · {props.metro.bpm} BPM（在节拍页调）</p>
+                <p className="hint">
+                  {place === "progress"
+                    ? `${progression.hint} · ${keyName(progRoot)} 调`
+                    : `自己组合 · ${progChords.length}/16 个和弦`} · {props.metro.bpm} BPM（在节拍页调）
+                </p>
               </>
             ) : (
               <>

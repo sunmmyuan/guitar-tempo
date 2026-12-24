@@ -211,8 +211,9 @@ export function ChordCard(props: {
   fingers?: (number | null)[];
   barre?: { fret: number; from: number; to: number };
 }) {
+  const hasOpen = props.frets.some((fret) => fret === 0);
   const sounded = props.frets.filter((fret): fret is number => fret != null && fret > 0);
-  const start = sounded.length && Math.min(...sounded) > 1 ? Math.min(...sounded) : 1;
+  const start = sounded.length && !hasOpen && Math.min(...sounded) > 1 ? Math.min(...sounded) : 1;
   const rows = 5;
   return (
     <svg className="diagram" viewBox="0 0 160 210" role="img" aria-label={`${props.name} 和弦`}>

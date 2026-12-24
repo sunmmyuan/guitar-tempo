@@ -21,6 +21,8 @@ export type FretState = {
   root: number;
   scale: ScaleId | null;
   correct: Record<string, number>;
+  /** Custom chord progression, as chord ids in order. */
+  custom?: string[];
 };
 
 export type RhythmState = {
@@ -113,6 +115,9 @@ export function sanitize(input: unknown): SavedState | null {
       correct: raw.fret.correct && typeof raw.fret.correct === "object" ? Object.fromEntries(
         Object.entries(raw.fret.correct).filter((entry): entry is [string, number] => typeof entry[1] === "number"),
       ) : {},
+      custom: Array.isArray(raw.fret.custom)
+        ? raw.fret.custom.filter(isChordName).slice(0, 16)
+        : undefined,
     },
   };
 }
