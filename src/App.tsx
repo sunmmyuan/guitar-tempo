@@ -68,7 +68,7 @@ export function App() {
     setSaveOpen(false);
     setSaving(true);
     try {
-      const lines = state.rhythm.lines.filter((line) => line.measures.some((measure) => measure.cells.length > 0));
+      const lines = state.rhythm.lines.filter((line) => line.measures.some((measure) => measure.cells.length > 0 || Boolean(measure.chord)));
       await downloadRhythm(lines.length ? lines : state.rhythm.lines, state.metro.numerator, state.metro.denominator, kind);
     } finally {
       setSaving(false);
@@ -90,12 +90,12 @@ export function App() {
         numerator,
         denominator,
         lines: current.score.lines.map((line) => ({
-          measures: line.measures.map((measure) => ({ cells: fitScoreCells(measure.cells, numerator, denominator) })),
+          measures: line.measures.map((measure) => ({ ...measure, cells: fitScoreCells(measure.cells, numerator, denominator) })),
         })),
       },
       rhythm: {
         lines: current.rhythm.lines.map((line) => ({
-          measures: line.measures.map((measure) => ({ cells: fitScoreCells(measure.cells, numerator, denominator) })),
+          measures: line.measures.map((measure) => ({ ...measure, cells: fitScoreCells(measure.cells, numerator, denominator) })),
         })),
       },
     }));
@@ -187,7 +187,7 @@ export function App() {
           metro={state.metro}
           ear={ear}
           player={player.current}
-          onStart={() => startPlayback("changes", "换和弦练习")}
+          onStart={(label) => startPlayback("changes", label ?? "换和弦练习")}
           onStop={stopPlayback}
         />
       )}

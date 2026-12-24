@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { Player, ToneEvent } from "../audio/engine";
-import { resumeAudio } from "../audio/engine";
+import { playStrum, resumeAudio } from "../audio/engine";
 import { useTapTempo } from "../audio/useTap";
 import { useWakeLock } from "../audio/wake";
 import { RhythmMark } from "../components/RhythmMark";
@@ -22,6 +22,7 @@ import {
 } from "../model/rhythm";
 import { blankLine, blankNote, emptyNotes, MEASURES_PER_LINE, NOTE_TECHS, withTech, withoutTech, type NoteTech, type TechGroup, type ScoreCell, type ScoreLine, type ScoreNote, type ScoreState } from "../model/score";
 import { PRESETS, type Preset } from "../model/presets";
+import { CHORD_GROUPS, chordById, chordMidis, fingeringText, type LessonChord } from "../model/chords";
 import { STRING_LABELS, midiAt } from "../model/theory";
 import { renderLine } from "../score/render";
 import type { MetroState } from "../storage";
@@ -167,6 +168,27 @@ export function ScorePage(props: {
     setShowPresets(false);
   }
 
+  function setMeasureChord(value: string) {
+    stop();
+    setUndo({ score, text: value ? `已设和弦 ${value}` : "已清除和弦" });
+    update((current) => ({
+      ...current,
+      lines: current.lines.map((item, lineIndex) => lineIndex === edit.line ? {
+        measures: item.measures.map((entry, measureIndex) => {
+          if (measureIndex !== edit.measure) return entry;
+          const next = { ...entry };
+          if (value) next.chord = value;
+          else delete next.chord;
+          return next;
+        }),
+      } : item),
+    }));
+  }
+
+  function listenChord(chord: LessonChord) {
+    void resumeAudio().then(() => playStrum(chordMidis(chord.frets)));
+  }
+
   function readBpm(value: string): number {
     const number = Math.round(Number(value));
     if (!Number.isFinite(number)) return metro.bpm;
@@ -201,8 +223,9 @@ export function ScorePage(props: {
   const focused = focus ? score.lines[focus.line]?.measures[focus.measure]?.cells[focus.cell] : undefined;
   const sounding = focused ? rhythmById(focused.rhythm).onsets.filter((onset) => !onset.rest).length : 0;
   const notes = focused ? pad(focused, sounding) : [];
-  const playable = score.lines.some((item) => item.measures.some((measure) => measure.cells.length > 0));
-  const blank = score.lines.every((item) => item.measures.every((measure) => measure.cells.length === 0));
+  const playable = score.lines.some((item) => item.measures.some((measure) => measure.cells.length > 0 || Boolean(measure.chord)));
+  const blank = score.lines.every((item) => item.measures.every((measure) => measure.cells.length === 0 && !measure.chord));
+  const measureChord = measure?.chord ? chordById(measure.chord) : null;
   const now = playing ? playheadSpot(score.lines, player.playhead(), metro.bpm, score.numerator, score.denominator) : null;
 
   return (
@@ -271,13 +294,14 @@ export function ScorePage(props: {
         <button className="danger" disabled={blank} onClick={clearScore} aria-label="清空整份乐谱">清空</button>
       </div>
       {line && (
-        <div className="editor">
+        <div className="card editor">
+          <p className="card-label">写这一小节</p>
           <div className="text-row">
             {line.measures.map((item, measureIndex) => {
               const room = measureSixteenths(score.numerator, score.denominator) - usedSixteenths(item.cells.map((cell) => cell.rhythm));
               return (
                 <button key={measureIndex} className={edit.measure === measureIndex ? "on" : ""} onClick={() => { setEdit({ line: edit.line, measure: measureIndex }); setFocus(null); }}>
-                  {measureIndex + 1}{edit.measure === measureIndex ? ` · 余 ${formatQuarters(room)}` : ""}
+                  {measureIndex + 1}{item.chord ? ` · ${item.chord}` : ""}{edit.measure === measureIndex ? ` · 余 ${formatQuarters(room)}` : ""}
                 </button>
               );
             })}
@@ -310,6 +334,7 @@ export function ScorePage(props: {
                   ...current,
                   lines: current.lines.map((item, li) => li === edit.line ? {
                     measures: item.measures.map((entry, mi) => mi === edit.measure + 1 ? {
+                      ...(item.measures[edit.measure].chord ? { chord: item.measures[edit.measure].chord } : {}),
                       cells: cloneCells(item.measures[edit.measure].cells),
                     } : entry),
                   } : item),
@@ -320,6 +345,31 @@ export function ScorePage(props: {
               复制小节
             </button>
           </div>
+          {measure && (
+            <div className="chord-row">
+              <label className="field">
+                <span>小节和弦</span>
+                <select aria-label="小节和弦" value={measure.chord ?? ""} onChange={(event) => setMeasureChord(event.target.value)}>
+                  <option value="">无</option>
+                  {CHORD_GROUPS.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.chords.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              {measureChord && (
+                <>
+                  <span className="chord-fingering" aria-label={`六弦到一弦：${fingeringText(measureChord.frets)}`}>
+                    <strong>{measureChord.name}</strong>
+                    <span className="fingering-label">6→1</span>
+                    <span>{fingeringText(measureChord.frets)}</span>
+                  </span>
+                  <button className="toggle chord-listen" onClick={() => listenChord(measureChord)}>听一下</button>
+                </>
+              )}
+            </div>
+          )}
           <RhythmMenu
             value={rhythm}
             items={RHYTHMS.map((cell) => ({
@@ -401,8 +451,11 @@ export function ScorePage(props: {
           )}
         </div>
       )}
-      <div className="below">
-        <div className="meter">
+      <div className="card below">
+        <p className="card-label">速度与拍号</p>
+        <div className="below-row">
+          <span className="below-label">拍号</span>
+          <div className="meter">
           <label className="select">
             <select aria-label="分子" value={score.numerator} onChange={(event) => { stop(); props.onMeter(Number(event.target.value), score.denominator); }}>
               {Array.from({ length: 11 }, (_, index) => index + 2).map((value) => <option key={value} value={value}>{value}</option>)}
@@ -414,6 +467,7 @@ export function ScorePage(props: {
               {[2, 4, 8, 16].map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
+          </div>
         </div>
         <div className="tempo">
           <div className="bpm">
@@ -446,6 +500,18 @@ export function ScorePage(props: {
             <button className="tap" onClick={tap} aria-label="点按测速">
               <strong>TAP</strong>
               <small>测速</small>
+            </button>
+            <button
+              className="tap replay-btn"
+              disabled={!playable}
+              aria-label="从头原速重听"
+              onClick={() => {
+                const bpm = commitBpm(draft);
+                void resumeAudio().then(() => start(bpm));
+              }}
+            >
+              <strong>↻</strong>
+              <small>重听</small>
             </button>
           </div>
           <div className="transport-options">
@@ -496,7 +562,12 @@ function cloneCells(cells: ScoreCell[]): ScoreCell[] {
 }
 
 function cloneLine(line: ScoreLine): ScoreLine {
-  return { measures: line.measures.map((measure) => ({ cells: cloneCells(measure.cells) })) };
+  return {
+    measures: line.measures.map((measure) => ({
+      ...(measure.chord ? { chord: measure.chord } : {}),
+      cells: cloneCells(measure.cells),
+    })),
+  };
 }
 
 function playheadSpot(lines: ScoreLine[], head: number | null, bpm: number, numerator: number, denominator: number): Now | null {
@@ -540,6 +611,20 @@ function buildScoreTones(score: ScoreState, bpm: number): ToneEvent[] {
   let lineOffset = 0;
   for (const line of score.lines) {
     line.measures.forEach((measure, measureIndex) => {
+      const measureStart = lineOffset + measureIndex * bar;
+      const chord = measure.chord ? chordById(measure.chord) : null;
+      if (chord) {
+        const midis = chordMidis(chord.frets);
+        midis.forEach((midi, index) => {
+          const offset = measureStart + index * 0.028;
+          tones.push({
+            offset,
+            midi,
+            duration: Math.max(0.2, bar * 0.94 - index * 0.028),
+            gain: 0.5,
+          });
+        });
+      }
       let cursor = 0;
       for (const cell of measure.cells) {
         const rhythm = rhythmById(cell.rhythm);

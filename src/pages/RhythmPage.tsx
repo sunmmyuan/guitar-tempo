@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Player } from "../audio/engine";
-import { resumeAudio } from "../audio/engine";
+import type { Player, ToneEvent } from "../audio/engine";
+import { playStrum, resumeAudio } from "../audio/engine";
 import { useWakeLock } from "../audio/wake";
 import { RhythmMark } from "../components/RhythmMark";
 import { Toast } from "../components/Toast";
@@ -16,6 +16,7 @@ import {
   type ClickEvent,
   type RhythmId,
 } from "../model/rhythm";
+import { CHORD_GROUPS, chordById, chordMidis } from "../model/chords";
 import { blankLine, type ScoreLine } from "../model/score";
 import { renderRhythmLine } from "../score/render";
 
@@ -24,6 +25,7 @@ type Position = { line: number; measure: number };
 function cloneLines(lines: ScoreLine[]): ScoreLine[] {
   return lines.map((line) => ({
     measures: line.measures.map((measure) => ({
+      ...(measure.chord ? { chord: measure.chord } : {}),
       cells: measure.cells.map((cell) => ({
         rhythm: cell.rhythm,
         notes: cell.notes.map((note) => ({ ...note, techs: [...note.techs] })),
@@ -54,6 +56,31 @@ function trimEmpty(lines: ScoreLine[]): ScoreLine[] {
     trimmed.pop();
   }
   return trimmed;
+}
+
+function buildSheetTones(lines: ScoreLine[], bpm: number, numerator: number, denominator: number): ToneEvent[] {
+  const sixteenth = 60 / bpm / 4;
+  const bar = measureSixteenths(numerator, denominator) * sixteenth;
+  const tones: ToneEvent[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    line.measures.forEach((measure, index) => {
+      const chord = measure.chord ? chordById(measure.chord) : null;
+      if (chord) {
+        chordMidis(chord.frets).forEach((midi, stringIndex) => {
+          const local = stringIndex * 0.028;
+          tones.push({
+            offset: offset + index * bar + local,
+            midi,
+            duration: Math.max(0.2, bar * 0.94 - local),
+            gain: 0.5,
+          });
+        });
+      }
+    });
+    offset += bar * Math.max(1, line.measures.length);
+  }
+  return tones;
 }
 
 function buildSheetClicks(lines: ScoreLine[], bpm: number, numerator: number, denominator: number, accents: Accent[]) {
@@ -116,6 +143,18 @@ export function RhythmPage(props: {
   const used = current ? usedSixteenths(current.cells.map((cell) => cell.rhythm)) : 0;
   const left = total - used;
   const hasCells = lines.some((line) => line.measures.some((measure) => measure.cells.length > 0));
+  const hasContent = lines.some((line) => line.measures.some((measure) => measure.cells.length > 0 || Boolean(measure.chord)));
+  const measureChord = current?.chord ? chordById(current.chord) : null;
+
+  function setChord(value: string) {
+    const next = cloneLines(lines);
+    while (next.length <= cursor.line) next.push(blankLine());
+    const index = Math.min(cursor.measure, next[cursor.line].measures.length - 1);
+    const measure = next[cursor.line].measures[index];
+    if (value) measure.chord = value;
+    else delete measure.chord;
+    props.onChange(next);
+  }
 
   function nextPosition(source: ScoreLine[], position: Position): Position {
     if (position.measure + 1 < source[position.line].measures.length) {
@@ -180,10 +219,12 @@ export function RhythmPage(props: {
   }
 
   function start(withLoop = loop) {
-    const built = buildSheetClicks(trimEmpty(lines), meter.bpm, meter.numerator, meter.denominator, meter.accents);
-    if (!built.events.length) return;
+    const trimmed = trimEmpty(lines);
+    const built = buildSheetClicks(trimmed, meter.bpm, meter.numerator, meter.denominator, meter.accents);
+    const tones = buildSheetTones(trimmed, meter.bpm, meter.numerator, meter.denominator);
+    if (!built.events.length && !tones.length) return;
     const count = buildBeatClicks(meter.bpm, meter.numerator, meter.denominator, meter.accents);
-    props.player.start(built.events, built.measureSec, count.events, count.measureSec, [], !withLoop, props.onStop);
+    props.player.start(built.events, built.measureSec, count.events, count.measureSec, tones, !withLoop, props.onStop);
     props.onStart();
   }
 
@@ -208,6 +249,30 @@ export function RhythmPage(props: {
         ))}
       </div>
 
+      {current && (
+        <div className="chord-row rhythm-chord-row">
+          <label className="field">
+            <span>当前小节和弦</span>
+            <select aria-label="当前小节和弦" value={current.chord ?? ""} onChange={(event) => setChord(event.target.value)}>
+              <option value="">无</option>
+              {CHORD_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.chords.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {measureChord && (
+            <button
+              className="toggle chord-listen"
+              onClick={() => { void resumeAudio().then(() => playStrum(chordMidis(measureChord.frets))); }}
+            >
+              听和弦
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="text-row">
         <button onClick={() => advance(-1)}>上一节</button>
         <button onClick={() => advance(1)}>下一节</button>
@@ -216,7 +281,7 @@ export function RhythmPage(props: {
       </div>
 
       <div className="tempo-actions">
-        <button className="play" disabled={!hasCells} onClick={() => { if (playing) stop(); else void resumeAudio().then(() => start()); }}>
+        <button className="play" disabled={!hasContent} onClick={() => { if (playing) stop(); else void resumeAudio().then(() => start()); }}>
           {playing ? "停止" : "播放"}
         </button>
       </div>
@@ -234,17 +299,20 @@ export function RhythmPage(props: {
         <span className="hint">默认放一遍；打开循环会反复播放。</span>
       </div>
 
-      <div className="rhythm-palette" aria-label="节奏型">
-        {RHYTHMS.map((rhythm) => (
-          <button
-            key={rhythm.id}
-            disabled={used + rhythm.sixteenths > total}
-            onClick={() => insert(rhythm.id)}
-          >
-            <RhythmMark id={rhythm.id} />
-            <span>{rhythm.label}</span>
-          </button>
-        ))}
+      <div className="card palette-card">
+        <p className="card-label">节奏型</p>
+        <div className="rhythm-palette" aria-label="节奏型">
+          {RHYTHMS.map((rhythm) => (
+            <button
+              key={rhythm.id}
+              disabled={used + rhythm.sixteenths > total}
+              onClick={() => insert(rhythm.id)}
+            >
+              <RhythmMark id={rhythm.id} />
+              <span>{rhythm.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <p className="hint">点节奏型依次输入；一小节填满会自动跳到下一节，一行两小节。速度在节拍页调整。</p>

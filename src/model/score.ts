@@ -63,6 +63,8 @@ export type ScoreCell = {
 
 export type ScoreMeasure = {
   cells: ScoreCell[];
+  /** Optional chord symbol shown above the measure, e.g. "G7". */
+  chord?: string;
 };
 
 export type ScoreLine = {

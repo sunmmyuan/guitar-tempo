@@ -3,6 +3,7 @@ import {
   Annotation,
   Beam,
   Bend,
+  ChordSymbol,
   Curve,
   Formatter,
   Renderer,
@@ -29,6 +30,15 @@ const LINE_HEIGHT = 196;
 
 function inkStyle(ink: string) {
   return { fillStyle: ink, strokeStyle: ink };
+}
+
+function attachChord(target: StaveNote, chord: string | undefined, ink: string) {
+  if (!chord) return;
+  const symbol = new ChordSymbol();
+  symbol.addText(chord);
+  symbol.setFont("sans-serif", 12, "bold");
+  symbol.setStyle(inkStyle(ink));
+  target.addModifier(symbol, 0);
 }
 
 type Drawn = {
@@ -285,6 +295,7 @@ function drawMeasure(
   ink: string,
 ) {
   const drawn = notesFor(measure, numerator, denominator, ink);
+  if (drawn.length) attachChord(drawn[0].stave, measure.chord, ink);
   const tuplets = tupletsFor(drawn);
   const stave = new Stave(x, STAVE_Y, width, { spacing_between_lines_px: 8, space_above_staff_ln: 2, space_below_staff_ln: 1 });
   const tab = new TabStave(x, TAB_Y, width, { spacing_between_lines_px: 8, space_above_staff_ln: 2, space_below_staff_ln: 1 });
@@ -375,6 +386,7 @@ function drawRhythmMeasure(
   ink: string,
 ) {
   const drawn = rhythmNotesFor(measure, numerator, denominator, ink);
+  if (drawn.length) attachChord(drawn[0].stave, measure.chord, ink);
   const stave = new Stave(x, 20, width, { space_above_staff_ln: 2, space_below_staff_ln: 1 });
   if (lead) stave.addClef("percussion").addTimeSignature(`${numerator}/${denominator}`);
   stave.setStyle(inkStyle(ink));

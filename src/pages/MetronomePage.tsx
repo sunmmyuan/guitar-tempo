@@ -148,76 +148,124 @@ export function MetronomePage(props: {
   }
 
   return (
-    <section className="sheet">
-      <div className="metro-toolbar">
-        <button className="ghost-link" onClick={props.onOpenRhythm}>写节奏 →</button>
-      </div>
-      <div className="screen">
-      <div className="dots" aria-label="重音">
-        {metro.accents.map((accent, index) => (
-          <button
-            key={index}
-            className={`${DOT[accent]}${index === activeBeat ? " is-now" : ""}`}
-            aria-label={`第 ${index + 1} 拍 ${NAME[accent]}`}
-            onClick={() => {
-              const accents = metro.accents.slice();
-              accents[index] = NEXT[accent];
-              onChange({ ...metro, accents });
-            }}
-          />
-        ))}
-      </div>
-      <div className="middle">
-      <div className="bar" aria-label="这一小节">
-        {placed.map((item, index) => (
-          <button
-            key={`${item.id}-${index}`}
-            className={`piece${index === selected ? " on" : ""}${index === activeCell ? " is-now" : ""}`}
-            style={{ flexGrow: rhythmById(item.id).sixteenths }}
-            aria-label={rhythmById(item.id).label}
-            onClick={() => setSelected(index)}
-          >
-            <RhythmMark id={item.id} lit={item.lit} />
-            <small>{rhythmById(item.id).label}</small>
-          </button>
-        ))}
-        {left > 0 && <div className="bar-gap" style={{ flexGrow: left }} aria-label={`还剩 ${formatQuarters(left)} 个四分音符`} />}
-      </div>
-      {!metro.cells.length && <p className="bar-empty">先从下面的节奏型里挑一个，放进这一小节。</p>}
-      <div className="under">
-        <div className="pair">
-          <div className="meter">
-            <label className="select">
-              <select aria-label="分子" value={metro.numerator} onChange={(event) => setMeter(Number(event.target.value), metro.denominator)}>
-                {Array.from({ length: 11 }, (_, index) => index + 2).map((value) => (
-                  <option key={value} value={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <span>/</span>
-            <label className="select">
-              <select aria-label="分母" value={metro.denominator} onChange={(event) => setMeter(metro.numerator, Number(event.target.value))}>
-                {[2, 4, 8, 16].map((value) => (
-                  <option key={value} value={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <RhythmMenu
-            value={chosen}
-            items={RHYTHMS.map((cell) => ({
-              id: cell.id,
-              disabled: !canAppend(metro.cells, cell.id, metro.numerator, metro.denominator) && !fillBar(cell.id, metro.numerator, metro.denominator),
-            }))}
-            onPick={(id) => {
-              setChosen(id);
-              if (!canAppend(metro.cells, id, metro.numerator, metro.denominator)) return;
-              onChange({ ...metro, cells: [...metro.cells, id] });
-              stop();
-            }}
-          />
+    <section className="sheet metro-page">
+      <div className="tempo-hero">
+        <div className="bpm-row">
+          <button className="round-btn" onClick={() => commitBpm(String(metro.bpm - 1))} aria-label="慢 1">−</button>
+          <label className="bpm-display">
+            <input
+              inputMode="numeric"
+              aria-label="BPM"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={() => commitBpm(draft)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commitBpm(draft);
+              }}
+            />
+            <span>BPM</span>
+          </label>
+          <button className="round-btn" onClick={() => commitBpm(String(metro.bpm + 1))} aria-label="快 1">+</button>
         </div>
-        <div className="text-row">
+        <div className="dots" aria-label="重音">
+          {metro.accents.map((accent, index) => (
+            <button
+              key={index}
+              className={`${DOT[accent]}${index === activeBeat ? " is-now" : ""}`}
+              aria-label={`第 ${index + 1} 拍 ${NAME[accent]}`}
+              onClick={() => {
+                const accents = metro.accents.slice();
+                accents[index] = NEXT[accent];
+                onChange({ ...metro, accents });
+              }}
+            />
+          ))}
+        </div>
+        <div className="transport-row">
+          <button
+            className="play"
+            disabled={!metro.cells.length}
+            onClick={() => {
+              if (playing) {
+                stop();
+                return;
+              }
+              const bpm = commitBpm(draft);
+              void resumeAudio().then(() => start(bpm));
+            }}
+          >
+            {playing ? "停止" : "播放"}
+          </button>
+          <button className="tap" onClick={tap} aria-label="点按测速">
+            <strong>TAP</strong>
+            <small>测速</small>
+          </button>
+        </div>
+      </div>
+
+      <div className="card rhythm-card">
+        <div className="card-head">
+          <h2>这一小节</h2>
+          <button className="ghost-link" onClick={props.onOpenRhythm}>写节奏 →</button>
+        </div>
+        {metro.cells.length > 0 ? (
+          <div className="bar" aria-label="这一小节">
+            {placed.map((item, index) => (
+              <button
+                key={`${item.id}-${index}`}
+                className={`piece${index === selected ? " on" : ""}${index === activeCell ? " is-now" : ""}`}
+                style={{ flexGrow: rhythmById(item.id).sixteenths }}
+                aria-label={rhythmById(item.id).label}
+                onClick={() => setSelected(index)}
+              >
+                <RhythmMark id={item.id} lit={item.lit} />
+                <small>{rhythmById(item.id).label}</small>
+              </button>
+            ))}
+            {left > 0 && <div className="bar-gap" style={{ flexGrow: left }} aria-label={`还剩 ${formatQuarters(left)} 个四分音符`} />}
+          </div>
+        ) : (
+          <p className="bar-empty">从下面的节奏型里挑一个，放进这一小节。</p>
+        )}
+        <div className="pair">
+          <div className="field">
+            <span>拍号</span>
+            <div className="meter">
+              <label className="select">
+                <select aria-label="分子" value={metro.numerator} onChange={(event) => setMeter(Number(event.target.value), metro.denominator)}>
+                  {Array.from({ length: 11 }, (_, index) => index + 2).map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+              <span>/</span>
+              <label className="select">
+                <select aria-label="分母" value={metro.denominator} onChange={(event) => setMeter(metro.numerator, Number(event.target.value))}>
+                  {[2, 4, 8, 16].map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+          <div className="field">
+            <span>节奏型</span>
+            <RhythmMenu
+              value={chosen}
+              items={RHYTHMS.map((cell) => ({
+                id: cell.id,
+                disabled: !canAppend(metro.cells, cell.id, metro.numerator, metro.denominator) && !fillBar(cell.id, metro.numerator, metro.denominator),
+              }))}
+              onPick={(id) => {
+                setChosen(id);
+                if (!canAppend(metro.cells, id, metro.numerator, metro.denominator)) return;
+                onChange({ ...metro, cells: [...metro.cells, id] });
+                stop();
+              }}
+            />
+          </div>
+        </div>
+        <div className="card-tools">
           <button
             disabled={!fillBar(chosen, metro.numerator, metro.denominator)}
             onClick={() => {
@@ -248,48 +296,15 @@ export function MetronomePage(props: {
           <span className="remain">余 {formatQuarters(left)}</span>
         </div>
       </div>
-      </div>
-      <div className="tempo">
-        <div className="bpm">
-          <button className="step" onClick={() => commitBpm(String(metro.bpm - 1))} aria-label="慢 1">−</button>
-          <input
-            inputMode="numeric"
-            aria-label="BPM"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => commitBpm(draft)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") commitBpm(draft);
-            }}
-          />
-          <button className="step" onClick={() => commitBpm(String(metro.bpm + 1))} aria-label="快 1">+</button>
-        </div>
-        <div className="tempo-actions">
-          <button
-            className="play"
-            disabled={!metro.cells.length}
-            onClick={() => {
-              if (playing) {
-                stop();
-                return;
-              }
-              const bpm = commitBpm(draft);
-              void resumeAudio().then(() => start(bpm));
-            }}
-          >
-            {playing ? "停止" : "播放"}
-          </button>
-          <button className="tap" onClick={tap} aria-label="点按测速">
-            <strong>TAP</strong>
-            <small>测速</small>
-          </button>
-        </div>
+
+      <div className="card settings-card">
         <button
           className={`ramp${metro.ramp ? " on" : ""}`}
           disabled={metro.bpm >= 300}
           onClick={() => onChange({ ...metro, ramp: !metro.ramp })}
         >
-          {metro.ramp ? "渐进提速中 · 每 4 小节 +5" : "渐进提速 · 每 4 小节 +5"}
+          <span>{metro.ramp ? "渐进提速中" : "渐进提速"}</span>
+          <small>每 4 小节 +5</small>
         </button>
         <div className="volume">
           <button
@@ -309,7 +324,6 @@ export function MetronomePage(props: {
           />
           <span className="vol-num">{Math.round(metro.volume * 100)}</span>
         </div>
-      </div>
       </div>
       {undo && (
         <Toast

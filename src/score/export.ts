@@ -11,7 +11,7 @@ function reflowForPrint(lines: ScoreLine[]): ScoreLine[] {
   for (let index = 0; index < measures.length; index += EXPORT_MEASURES_PER_LINE) {
     const chunk = measures
       .slice(index, index + EXPORT_MEASURES_PER_LINE)
-      .map((measure) => ({ cells: measure.cells }));
+      .map((measure) => ({ ...measure }));
     while (chunk.length < EXPORT_MEASURES_PER_LINE) chunk.push({ cells: [] });
     out.push({ measures: chunk });
   }

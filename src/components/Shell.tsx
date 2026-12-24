@@ -50,6 +50,11 @@ function heardText(status: EarStatus, live: HzNote | null): string {
   return live.name;
 }
 
+const PAGE_NAME: Partial<Record<TabId, string>> = {
+  rhythm: "写节奏",
+  import: "导入谱子",
+};
+
 export function Shell(props: {
   tab: TabId;
   onTab: (tab: TabId) => void;
@@ -65,31 +70,57 @@ export function Shell(props: {
   back?: () => void;
   children: ReactNode;
 }) {
+  const showHear = props.tab === "tune" || props.tab === "fret";
+  const pageName = PAGE_NAME[props.tab];
   return (
     <div className="stage">
-      <div className="phone">
+      <div className={`phone tab-${props.tab}`}>
         <header className="top">
           {props.back && (
             <button className="back-btn" onClick={props.back} aria-label="返回">←</button>
           )}
-          <h1 className="brand">琴房</h1>
-          <div className="hear" aria-live="polite">
-            <span className="hear-dot" data-status={props.status} data-live={Boolean(props.live?.inTune)} aria-hidden="true" />
-            {props.status === "on" && props.live?.inTune ? <strong>{heardText(props.status, props.live)}</strong> : heardText(props.status, props.live)}
+          <h1 className="brand">
+            <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.2" />
+              <circle cx="12" cy="12" r="4.6" />
+              <path d="M9.5 7.3v9.4M12 6.2v11.6M14.5 7.3v9.4" />
+            </svg>
+            <span>琴房</span>
+          </h1>
+          {pageName && <span className="brand-page">{pageName}</span>}
+          <div className="top-actions">
+            {showHear && (
+              <div className="hear" aria-live="polite">
+                <span className="hear-dot" data-status={props.status} data-live={Boolean(props.live?.inTune)} aria-hidden="true" />
+                {props.status === "on" && props.live?.inTune ? <strong>{heardText(props.status, props.live)}</strong> : heardText(props.status, props.live)}
+              </div>
+            )}
+            {props.save && (
+              <div className="save-wrap">
+                <button
+                  className="text-btn save-btn"
+                  aria-expanded={props.save.open}
+                  disabled={props.save.busy}
+                  onClick={props.save.onToggle}
+                >
+                  保存
+                  <svg className="save-caret" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+                {props.save.open && (
+                  <div className="menu" role="menu" aria-label="保存乐谱">
+                    <button className="menu-item" role="menuitem" onClick={() => props.save?.onPick("png")}>
+                      保存为图片 <small>PNG</small>
+                    </button>
+                    <button className="menu-item" role="menuitem" onClick={() => props.save?.onPick("pdf")}>
+                      保存为 PDF <small>PDF</small>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-          {props.save && (
-            <>
-              <button className="text-btn" aria-expanded={props.save.open} disabled={props.save.busy} onClick={props.save.onToggle}>
-                保存
-              </button>
-              {props.save.open && (
-                <div className="menu" role="menu" aria-label="保存乐谱">
-                  <button className="text-btn" role="menuitem" onClick={() => props.save?.onPick("png")}>图片</button>
-                  <button className="text-btn" role="menuitem" onClick={() => props.save?.onPick("pdf")}>PDF</button>
-                </div>
-              )}
-            </>
-          )}
         </header>
         <main>{props.children}</main>
         {props.playback && (

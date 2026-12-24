@@ -52,7 +52,7 @@ export function TunerPage(props: { ear: Ear }) {
     <section className="sheet tune-page">
       <div className="tune-hero">
         <p className="tune-kicker">标准调弦 · 空弦</p>
-        <div className={`tune-note${inTune ? " ok" : ""}`} aria-live="polite">
+        <div className={`tune-note${inTune ? " ok" : ""}${live ? "" : " idle"}`} aria-live="polite">
           <span className="letter">{letter}</span>
           {octave !== "" && <span className="octave">{octave}</span>}
         </div>
@@ -103,9 +103,9 @@ export function TunerPage(props: { ear: Ear }) {
       </div>
 
       <p className="hint">
-        拨一根空弦，先让它的音名对上左边的高亮弦，再拧到指针回到中间。
+        拨一根空弦，让它的音名对上下面高亮的那根弦，再拧到指针回到中间。
         <br />
-        点下面的弦名可以听标准音，跟着调也行。
+        点弦名可以听标准音，跟着调也行。
       </p>
       {ear.status === "denied" && <p className="bad">麦克风被拒绝。请在浏览器设置里允许本站使用麦克风。</p>}
       {ear.status === "error" && <p className="bad">麦克风打不开。确认没有别的应用占用它。</p>}

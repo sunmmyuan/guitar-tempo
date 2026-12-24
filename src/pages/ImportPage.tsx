@@ -145,7 +145,7 @@ export function ImportPage() {
 
       <div className="import-sheet-wrap">
         {!file && <p className="import-empty">选一个 Guitar Pro、MusicXML 或 ABC 文件，谱子会原样显示在这里。</p>}
-        <div ref={hostRef} className="import-sheet" />
+        <div ref={hostRef} className={file ? "import-sheet" : "import-sheet is-empty"} />
       </div>
 
       {loaded && (

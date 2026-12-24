@@ -1,4 +1,5 @@
 import { blankLine, blankScore, fitScoreCells, MEASURES_PER_LINE, NOTE_TECHS, type NoteTech, type ScoreLine, type ScoreState } from "./model/score";
+import { isChordName } from "./model/chords";
 import { fitCells, isRhythmId, resizeAccents, type Accent, type RhythmId } from "./model/rhythm";
 import type { ScaleId } from "./model/theory";
 
@@ -122,7 +123,8 @@ function sanitizeScoreLine(line: unknown, numerator: number, denominator: number
   const count = Math.max(MEASURES_PER_LINE, Array.isArray(measures) ? measures.length : 0);
   return {
     measures: Array.from({ length: count }, (_, index) => {
-      const measure = Array.isArray(measures) ? (measures[index] as { cells?: unknown[] } | undefined) : undefined;
+      const measure = Array.isArray(measures) ? (measures[index] as { cells?: unknown[]; chord?: unknown } | undefined) : undefined;
+      const chord = isChordName(measure?.chord) ? measure.chord : undefined;
       const source = Array.isArray(measure?.cells) ? measure.cells : [];
       const cells = source.flatMap((cell) => {
         const value = cell as { rhythm?: unknown; notes?: unknown[] } | null;
@@ -140,7 +142,7 @@ function sanitizeScoreLine(line: unknown, numerator: number, denominator: number
           : [];
         return [{ rhythm: value.rhythm, notes }];
       });
-      return { cells: fitScoreCells(cells, numerator, denominator) };
+      return chord ? { cells: fitScoreCells(cells, numerator, denominator), chord } : { cells: fitScoreCells(cells, numerator, denominator) };
     }),
   };
 }

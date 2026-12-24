@@ -1,5 +1,6 @@
 import { JSDOM } from "jsdom";
-import { judgeChord, lessonById, shapeAt, CAGED } from "../src/model/chords.ts";
+import { CHORD_LIBRARY, CHORD_QUALITIES, CHORD_ROOTS, fingeringText, judgeChord, lessonById, shapeAt, CAGED } from "../src/model/chords.ts";
+import { PROGRESSIONS, progressionChords } from "../src/model/progressions.ts";
 import { buildCustomClicks, fillBar, measureSixteenths, RHYTHMS, usedSixteenths } from "../src/model/rhythm.ts";
 import { drawRhythm } from "../src/components/RhythmMark.tsx";
 import { chromaFromDb, pitchFromTimeDomain } from "../src/audio/pitch.ts";
@@ -80,6 +81,16 @@ for (const shape of CAGED) {
   assert(open.pcs.length === 3, `${shape.id} open shape should be a triad`);
 }
 
+assert(CHORD_LIBRARY.length === CHORD_ROOTS.length * CHORD_QUALITIES.length, "all root/quality pairs build a chord");
+assert(lessonById("G7").pcs.join(",") === "7,11,2,5", "G7 is G B D F");
+assert(fingeringText(lessonById("G7").frets) === "3 2 0 0 0 1", "open G7 is 3 2 0 0 0 1 from the 6th to 1st string");
+assert(fingeringText(lessonById("C").frets) === "× 3 2 0 1 0", "open C is × 3 2 0 1 0");
+assert(lessonById("Dm7").pcs.join(",") === "2,5,9,0", "Dm7 is D F A C");
+assert(lessonById("Bb7").pcs.length === 4, "Bb7 has four chord tones");
+const twoFiveOne = PROGRESSIONS.find((item) => item.id === "251")!;
+assert(progressionChords(0, twoFiveOne).map((chord) => chord.name).join(" ") === "Dm7 G7 Cmaj7", "2-5-1 in C is Dm7 G7 Cmaj7");
+assert(progressionChords(7, PROGRESSIONS[0]).map((chord) => chord.name).join(" ") === "G D Em C", "1-5-6-4 in G is G D Em C");
+
 const dom = new JSDOM("<!doctype html><div id='host'></div>");
 dom.window.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 12, height: 12 });
 dom.window.SVGElement.prototype.getComputedTextLength = () => 12;
@@ -120,11 +131,13 @@ rhythm.measures[0].cells = [
   { rhythm: "trip", notes: [] },
 ];
 rhythm.measures[1].cells = [{ rhythm: "whole", notes: [] }];
+rhythm.measures[0].chord = "G7";
 renderRhythmLine(rhythmHost, rhythm, 4, 4);
 const rhythmSvg = rhythmHost.querySelector("svg")?.innerHTML ?? "";
 assert(rhythmSvg.length > 100, "rhythm svg should render");
 assert(rhythmSvg.includes("vf-stavenote"), "rhythm notes should be drawn");
 assert(rhythmSvg.includes("beam"), "rhythm eighth notes should be beamed");
+assert(rhythmSvg.includes("G7"), "chord symbol should render above the rhythm staff");
 assert(svg.includes("beam"), "eighths and sixteenths should be beamed");
 assert(svg.includes("data-note"), "staff notes should be tappable");
 for (const rhythm of RHYTHMS) {

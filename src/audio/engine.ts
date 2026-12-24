@@ -90,6 +90,8 @@ export type ToneEvent = {
   offset: number;
   midi: number;
   duration: number;
+  /** Relative level; 1 is a normal single note. */
+  gain?: number;
 };
 
 export type Player = {
@@ -116,12 +118,16 @@ function scheduleTone(
   midi: number,
   seconds: number,
   register: Set<OscillatorNode>,
+  level = 1,
 ) {
   const frequency = 440 * 2 ** ((midi - 69) / 12);
-  const hold = Math.max(0.12, seconds);
+  // Never hold past the written length: a following rest must start from silence.
+  const hold = Math.max(0.03, seconds);
+  const peak = Math.max(0.0002, 0.2 * level);
+  const attack = Math.min(0.015, hold * 0.35);
   const voice = audio.createGain();
   voice.gain.setValueAtTime(0.0001, when);
-  voice.gain.exponentialRampToValueAtTime(0.2, when + 0.015);
+  voice.gain.exponentialRampToValueAtTime(peak, when + attack);
   voice.gain.exponentialRampToValueAtTime(0.0001, when + hold);
   voice.connect(outputNode(audio));
   [1, 2, 3].forEach((harmonic, index) => {
@@ -132,7 +138,7 @@ function scheduleTone(
     gain.gain.value = [0.7, 0.2, 0.08][index] ?? 0.05;
     osc.connect(gain).connect(voice);
     osc.start(when);
-    osc.stop(when + hold + 0.05);
+    osc.stop(when + hold + 0.002);
     register.add(osc);
     osc.onended = () => register.delete(osc);
   });
@@ -205,7 +211,7 @@ export function createPlayer(): Player {
           for (const tone of tones) {
             const when = loopStart + tone.offset;
             if (when < now) continue;
-            scheduleTone(context, when, tone.midi, tone.duration, liveTones);
+            scheduleTone(context, when, tone.midi, tone.duration, liveTones, tone.gain ?? 1);
           }
           nextLoop += 1;
         }
@@ -289,4 +295,20 @@ export function playPitchClasses(pcs: number[]) {
   [...new Set(pcs)]
     .sort((a, b) => a - b)
     .forEach((pc, index) => playMidi(60 + pc, index * 0.32, 0.42));
+}
+
+/** Strum a chord low-to-high. All strings stop together at the end. */
+export function playStrum(midis: number[], options: { delay?: number; step?: number; seconds?: number; gain?: number } = {}) {
+  if (!midis.length) return;
+  const { delay = 0, step = 0.03, seconds = 1.4, gain = 0.55 } = options;
+  const audio = getAudio();
+  const when = audio.currentTime + 0.03 + delay;
+  const end = when + Math.max(seconds, 0.1);
+  referenceUntil = Math.max(referenceUntil, performance.now() + (delay + seconds) * 1000 + 180);
+  const register = new Set<OscillatorNode>();
+  midis.forEach((midi, index) => {
+    const start = when + index * step;
+    if (start >= end) return;
+    scheduleTone(audio, start, midi, end - start, register, gain);
+  });
 }
